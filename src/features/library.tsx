@@ -2,7 +2,7 @@ import { useMemo, useState, useSyncExternalStore } from 'react'
 import { ArrowDownUp, ArrowLeft, Heart, LibraryBig, ListMusic, MoreHorizontal, Music2, Play, Plus, Shuffle, Upload, UserRound } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import type { LibraryData } from '../app/hooks'
-import { localTrack, player, type Playable } from '../core/audio/player'
+import { player, type Playable } from '../core/audio/player'
 import type { Playlist, Track } from '../core/storage/db'
 import { Artwork, CollectionTile, Empty, formatTime, TrackList } from '../design/components'
 
@@ -20,16 +20,16 @@ function playlistTracks(data: LibraryData, id: string) {
   const byId = new Map(data.tracks.map(track => [track.id, track]))
   return data.entries.filter(entry => entry.playlistId === id).sort((a, b) => a.order - b.order).flatMap(entry => {
     const track = byId.get(entry.trackId)
-    return track ? [localTrack(track)] : []
+    return track ? [track] : []
   })
 }
 
 export function Home({ data, current, recentLocal, onImport, more }: LibraryProps) {
   const position = useSyncExternalStore(player.subscribe, () => Math.floor(player.getState().position))
-  const tracks = data.tracks.map(localTrack)
+  const tracks = data.tracks
   const recent = data.history.flatMap(event => tracks.find(track => track.id === event.trackId) ?? []).slice(0, 6)
   const newest = tracks.slice(0, 5)
-  const featured = current?.source === 'local' ? current : recentLocal ?? recent[0]
+  const featured = current ?? recentLocal ?? recent[0]
   const active = current?.id
   return <>
     <header className="page-header">
@@ -48,8 +48,8 @@ export function Home({ data, current, recentLocal, onImport, more }: LibraryProp
         </div>
       </section>
       <div className="home-discover">
-        <div><h2>Descobrir</h2><p>Encontre músicas para tocar aqui e gravações livres para baixar.</p></div>
-        <Link className="button secondary" to="/descobrir">Explorar catálogo</Link>
+        <div><h2>Clipes</h2><p>Assista a vídeos do YouTube no Acervo.</p></div>
+        <Link className="button secondary" to="/clipes">Abrir Clipes</Link>
       </div>
     </> : <>
       {featured && <section className="section">
@@ -94,7 +94,7 @@ export function LibraryPage({ data, current, onImport, more, editPlaylist }: Lib
     if (albumKey !== null) return `${track.album}\0${track.artist}` === albumKey
     if (filter === 'Baixadas') return !!track.credit && !track.missingMedia
     return filter !== 'Favoritos' || favoriteIds.has(track.id)
-  }).map(localTrack)
+  })
   const groupBy = (key: (track: Track) => string) => {
     const groups = new Map<string, Track[]>()
     for (const track of sorted) {
@@ -135,7 +135,7 @@ export function LibraryPage({ data, current, onImport, more, editPlaylist }: Lib
       <p>Importe arquivos de áudio para encontrá-los aqui.</p><button className="button secondary" onClick={onImport}><Upload size={17} /> Importar arquivos</button>
     </Empty> : !detail && filter === 'Álbuns' ? <section className="section">
       <h2>Álbuns</h2><div className="collection-grid">{[...groupBy(track => `${track.album}\0${track.artist}`)].map(([key, items]) => <CollectionTile
-        key={key} title={items[0].album || 'Sem álbum'} subtitle={items[0].artist} track={localTrack(items[0])} action={() => setParams({ album: key })} />)}</div>
+        key={key} title={items[0].album || 'Sem álbum'} subtitle={items[0].artist} track={items[0]} action={() => setParams({ album: key })} />)}</div>
     </section> : !detail && filter === 'Artistas' ? <section className="section">
       <h2>Artistas</h2><div className="playlist-grid">{[...groupBy(track => track.artist)].map(([name, items]) => <button className="playlist-link" key={name} onClick={() => setParams({ artista: name })}>
         <UserRound size={23} /><span><strong>{name}</strong><small>{items.length} faixas</small></span>
@@ -145,7 +145,7 @@ export function LibraryPage({ data, current, onImport, more, editPlaylist }: Lib
       {playable.length ? <TrackList tracks={playable} active={active} onPlay={track => player.start(track, playable)} onMore={more} />
         : <Empty title={filter === 'Baixadas' ? 'Nenhuma faixa baixada' : filter === 'Favoritos' ? 'Nenhum favorito' : 'Nenhuma faixa aqui'}
           icon={filter === 'Favoritos' ? <Heart size={29} /> : <Music2 size={28} />}>
-          {filter === 'Baixadas' && <Link className="button secondary" to="/descobrir">Explorar faixas para baixar</Link>}
+          {filter === 'Baixadas' && <button className="button secondary" onClick={onImport}><Upload size={17} /> Importar arquivos</button>}
         </Empty>}
     </section>}
   </>

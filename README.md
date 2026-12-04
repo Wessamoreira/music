@@ -1,6 +1,6 @@
 # Acervo
 
-Player musical pessoal em português brasileiro com importação e reprodução offline, biblioteca local e descoberta online. Acervo é o nome provisório. O visual usa as duas pranchas do [plano técnico e visual](./PLANO-PWA-MUSICAL.md), com temas claro, escuro e do sistema.
+Player musical pessoal em português brasileiro com importação e reprodução offline, biblioteca local e uma seleção de clipes. Acervo é o nome provisório. O visual usa as duas pranchas do [plano técnico e visual](./PLANO-PWA-MUSICAL.md), com temas claro, escuro e do sistema.
 
 ## Executar
 
@@ -28,17 +28,13 @@ A [prévia no GitHub Pages](https://wessamoreira.github.io/music/) é construíd
 - O player usa um único elemento de áudio. Ele mantém a reprodução enquanto a pessoa muda de tela e restaura a última posição em pausa quando o app reabre. A Media Session integra ações e metadados nos navegadores compatíveis.
 - Em Ajustes, exporte um ZIP completo ou somente a biblioteca. Esta versão aceita até 128 MiB de áudio e 15 MiB de capas num backup completo. A restauração verifica o índice e o SHA-256 dos arquivos antes de publicar as mudanças. No modo mesclar, o índice deduplica pelo hash e preserva playlists reinseridas por ID.
 - A interface inclui importação de vários arquivos, busca sem acentos, navegação por artista e álbum, favoritos, histórico, playlists, repetição, aleatório e fila ordenável por botões.
-- A busca encontra correspondências próximas na biblioteca e consulta Audius e Wikimedia Commons após uma pausa na digitação. O áudio toca no player do Acervo. Use **Descobrir → Para baixar e ouvir offline**, escolha um gênero e toque no botão de download de uma gravação livre.
-- O Acervo salva os bytes originais de gravações elegíveis do Wikimedia Commons em **Biblioteca → Baixadas**. A licença e os créditos acompanham a faixa no player, nas opções da biblioteca e no backup. O download aceita até 64 MiB por arquivo nesta versão.
+- Gravações já salvas de versões anteriores continuam em **Biblioteca → Baixadas**. Seus créditos acompanham a faixa no player, nas opções da biblioteca e no backup.
 
-## Prova das fontes oficiais
+## Clipes do YouTube
 
-| Fonte | Evidência e integração atual |
-|---|---|
-| Audius | Busca, tendências da semana e lançamentos responderam sem credencial, com CORS na origem de teste. Dois streams públicos retornaram MP3 e HTTP 206 por Range. O app toca apenas resultados que a API declara reproduzíveis e acessíveis, atribui a fonte e usa o stream oficial. Metadados e fila do Audius permanecem em memória durante a sessão. [Documentação do Audius](https://docs.audius.co/api/), [termos da API](https://audius.co/documents/ApiTerms.pdf). |
-| Wikimedia Commons | A consulta e os arquivos originais OGG e FLAC responderam com CORS. A busca aceita formatos compatíveis com o navegador, com licença explícita CC0, CC BY ou CC BY-SA. A cópia mantém o arquivo original. [Reutilização e licenças](https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia). |
-
-O Audius oferece reprodução online. O modo offline usa arquivos pessoais importados e gravações de licença aberta. A disponibilidade de faixas comerciais depende de autorização da fonte para tocar e guardar os arquivos. A qualidade é a do arquivo original, e os formatos disponíveis variam por navegador e aparelho.
+- **Buscar** encontra correspondências na biblioteca e na seleção do Acervo, que inclui Henrique & Juliano. Para um vídeo fora da seleção, cole seu link na tela **Clipes**. A busca na seleção funciona sem chave de API.
+- A prévia mostra a capa fornecida pelo YouTube. **Ver clipe** abre o player oficial dentro do Acervo quando o vídeo permite incorporação. Voltar à capa encerra o player de vídeo. Uma faixa importada com título e artista correspondentes também oferece **Ver clipe** em **Tocando agora**.
+- O YouTube exige conexão para essa reprodução e restringe o download e a extração de áudio pelo Acervo. Para ouvir offline, importe um arquivo de áudio que você pode armazenar. A qualidade e os formatos disponíveis variam conforme o arquivo, o navegador e o aparelho. [Documentação do player](https://developers.google.com/youtube/iframe_api_reference), [políticas do YouTube](https://developers.google.com/youtube/terms/developer-policies).
 
 ## Verificar
 
@@ -47,14 +43,8 @@ Os cenários Playwright usam áudio gerado exclusivamente para testes. No Window
 ```powershell
 npm.cmd run build
 npm.cmd test
-$env:ACERVO_TEST_LIVE = '1'
-npm.cmd test
 ```
 
-O teste ao vivo consulta os catálogos oficiais e requer internet. A auditoria e o lockfile incluem um override de build para versões corrigidas de `glob` e `minimatch` na cadeia do Workbox. O service worker e as rotas offline fazem parte do teste da versão de produção.
-
-Em 03/12/2026, o build passou e o Chrome 158 no Windows passou nos quatro cenários, incluindo reprodução offline após recarga, restauração ZIP em outro perfil, fallback IndexedDB e consulta real aos catálogos com reprodução no Audius. A auditoria npm encontrou zero vulnerabilidades conhecidas para este lockfile.
-
-A busca local tem teste de troca de letras. O teste ao vivo de download usa uma gravação real com licença CC BY-SA, verifica os créditos e toca o arquivo depois de recarregar o app sem internet. Uma verificação adicional no Chrome em tela de celular cobriu o mesmo fluxo com um original FLAC do catálogo.
+Os testes cobrem reprodução offline após recarga, restauração ZIP em outro perfil, fallback IndexedDB, busca com erros de digitação, validação de links e troca entre a capa e o clipe. Os cenários de clipes substituem a resposta do iframe para verificar a integração do Acervo de modo independente da disponibilidade do YouTube. A auditoria e o lockfile incluem um override de build para versões corrigidas de `glob` e `minimatch` na cadeia do Workbox.
 
 O aceite em iPhone e Android físicos ainda precisa cobrir instalação, tela bloqueada, Bluetooth, chamadas, retomada e backups próximos do limite. Também ficam para validação o comportamento com bibliotecas de 10 mil faixas e o desempenho em aparelhos de entrada.

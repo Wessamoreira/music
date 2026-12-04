@@ -1,12 +1,7 @@
 import { db, type Repeat, type Track } from '../storage/db'
 import { getMedia } from '../storage/media'
-import type { AudiusTrack } from '../providers/audius'
-import type { CommonsTrack } from '../providers/commons'
 
-export type LocalTrack = Track & { source: 'local' }
-export type Playable = LocalTrack | AudiusTrack | CommonsTrack
-export const localTrack = (track: Track): LocalTrack => ({ ...track, source: 'local' })
-export const catalogLabels = { commons: 'Wikimedia Commons', audius: 'Audius' } as const
+export type Playable = Track
 
 type Status = 'idle' | 'loading' | 'playing' | 'paused' | 'buffering' | 'ended' | 'error'
 interface PlayerState {
@@ -52,12 +47,10 @@ class AudioEngine {
       if (this.audio.paused || !this.state.current) return
       this.set({ status: 'playing', error: undefined })
       this.channel?.postMessage('playing')
-      if (this.state.current.source === 'local') {
-        const trackId = this.state.current.id
-        void db.transaction('rw', db.history, db.tracks, async () => {
-          if (await db.tracks.get(trackId)) await db.history.put({ trackId, playedAt: Date.now() })
-        }).catch(() => {})
-      }
+      const trackId = this.state.current.id
+      void db.transaction('rw', db.history, db.tracks, async () => {
+        if (await db.tracks.get(trackId)) await db.history.put({ trackId, playedAt: Date.now() })
+      }).catch(() => {})
       this.save()
     })
     this.audio.addEventListener('pause', () => {
@@ -85,10 +78,7 @@ class AudioEngine {
     })
     this.audio.addEventListener('error', () => {
       if (!this.state.current || !this.audio.error || !this.audio.getAttribute('src')) return
-      const source = this.state.current.source
-      const error = source === 'local' ? 'O navegador não conseguiu reproduzir este arquivo de áudio.'
-        : `Não foi possível reproduzir a faixa de ${catalogLabels[source]}. Tente novamente.`
-      this.set({ status: 'error', error })
+      this.set({ status: 'error', error: 'O navegador não conseguiu reproduzir este arquivo de áudio.' })
     })
     this.audio.addEventListener('ended', () => {
       if (!this.audio.ended) return
@@ -150,7 +140,7 @@ class AudioEngine {
     if (!saved) return
     const tracks = await db.tracks.bulkGet(saved.queue)
     if (change !== this.requestId) return
-    const queue = tracks.flatMap(track => track ? [localTrack(track)] : [])
+    const queue = tracks.filter(track => track !== undefined)
     const current = queue.find(track => track.id === saved.trackId)
     if (!current) return
     const order = saved.order.flatMap(id => queue.find(item => item.id === id) ?? [])
@@ -181,15 +171,10 @@ class AudioEngine {
     this.set({ current: track, position, duration: track.duration ?? 0, status: 'loading', error: undefined })
     void this.setSystemMetadata(track, request)
     try {
-      if (track.source === 'local') {
-        const blob = await getMedia(track)
-        if (request !== this.requestId) return
-        this.objectUrl = URL.createObjectURL(blob)
-        this.audio.src = this.objectUrl
-      } else {
-        if (!navigator.onLine) throw new Error('Conecte-se à internet para ouvir esta faixa do catálogo.')
-        this.audio.src = track.streamUrl
-      }
+      const blob = await getMedia(track)
+      if (request !== this.requestId) return
+      this.objectUrl = URL.createObjectURL(blob)
+      this.audio.src = this.objectUrl
       if (this.wantsPlay) await this.tryPlay(request)
       else this.set({ status: 'paused' })
       if (request === this.requestId) this.save()
@@ -334,14 +319,14 @@ class AudioEngine {
 
   private save() {
     const { current, queue, order, repeat, shuffled, position } = this.state
-    if (current?.source !== 'local') return
+    if (!current) return
     this.lastSave = Date.now()
     void db.transaction('rw', db.playback, db.tracks, async () => {
       if (!(await db.tracks.get(current.id))) return
       await db.playback.put({
         id: 'player', trackId: current.id, position, repeat, shuffled,
-        queue: queue.filter(track => track.source === 'local').map(track => track.id),
-        order: order.filter(track => track.source === 'local').map(track => track.id),
+        queue: queue.map(track => track.id),
+        order: order.map(track => track.id),
       })
     }).catch(() => {})
   }
@@ -350,21 +335,14 @@ class AudioEngine {
     if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return
     if (this.artworkUrl) URL.revokeObjectURL(this.artworkUrl)
     this.artworkUrl = undefined
-    let artwork = track.source === 'audius' ? track.artwork : undefined
-    if (track.source === 'local') {
-      const cover = await db.artwork.get(track.id).catch(() => undefined)
-      if (request !== this.requestId) return
-      if (cover) {
-        this.artworkUrl = URL.createObjectURL(cover.blob)
-        artwork = this.artworkUrl
-      }
-    }
+    const cover = await db.artwork.get(track.id).catch(() => undefined)
     if (request !== this.requestId) return
+    if (cover) this.artworkUrl = URL.createObjectURL(cover.blob)
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: track.title, artist: track.artist,
-        album: track.source === 'local' ? track.album : catalogLabels[track.source],
-        artwork: artwork ? [{ src: artwork }] : [],
+        album: track.album,
+        artwork: this.artworkUrl ? [{ src: this.artworkUrl }] : [],
       })
       navigator.mediaSession.setPositionState?.()
     } catch {

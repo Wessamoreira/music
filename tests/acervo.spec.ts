@@ -1,10 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 
-function wave(name: string, frequency: number) {
+function wave(name: string, frequency: number, artist?: string) {
   const sampleRate = 8_000
   const samples = 20 * sampleRate
-  const buffer = Buffer.alloc(44 + samples * 2)
+  const artistTag = Buffer.from((artist ?? '') + '\0')
+  const infoBytes = 12 + artistTag.length + artistTag.length % 2
+  const audioEnd = 44 + samples * 2
+  const buffer = Buffer.alloc(audioEnd + (artist ? 8 + infoBytes : 0))
   buffer.write('RIFF', 0)
   buffer.writeUInt32LE(buffer.byteLength - 8, 4)
   buffer.write('WAVEfmt ', 8)
@@ -19,6 +22,13 @@ function wave(name: string, frequency: number) {
   buffer.writeUInt32LE(samples * 2, 40)
   for (let index = 0; index < samples; index++) {
     buffer.writeInt16LE(Math.round(500 * Math.sin(2 * Math.PI * frequency * index / sampleRate)), 44 + index * 2)
+  }
+  if (artist) {
+    buffer.write('LIST', audioEnd)
+    buffer.writeUInt32LE(infoBytes, audioEnd + 4)
+    buffer.write('INFOIART', audioEnd + 8)
+    buffer.writeUInt32LE(artistTag.length, audioEnd + 16)
+    artistTag.copy(buffer, audioEnd + 20)
   }
   return { name: name + '.wav', mimeType: 'audio/wav', buffer }
 }
@@ -134,41 +144,55 @@ test('usa fallback IndexedDB, tema claro e dimensões móveis', async ({ page })
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
 
-test('consulta o Audius e inicia áudio público pelo catálogo oficial', async ({ page }) => {
-  test.skip(process.env.ACERVO_TEST_LIVE !== '1', 'Teste depende da disponibilidade do catálogo externo.')
+test('encontra Henrique e Juliano e alterna capa e clipe em tela de celular', async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.route('https://www.youtube-nocookie.com/embed/**', route => route.fulfill({ contentType: 'text/html', body: '<title>Player de teste</title>' }))
   await page.goto('/buscar')
-  await page.getByRole('searchbox').fill('deadmau5')
-  await page.getByRole('button', { name: 'Buscar online' }).click()
-  await expect(page.getByRole('heading', { name: 'No Audius' })).toBeVisible()
-  const audiusTrack = page.locator('.track-row').filter({ hasText: 'Audius' }).getByRole('button', { name: /^Reproduzir / }).first()
-  await expect(audiusTrack).toBeVisible({ timeout: 16_000 })
-  await audiusTrack.click()
-  await expect.poll(() => page.locator('audio').evaluate(audio => (audio as HTMLAudioElement).currentTime), { timeout: 20_000 }).toBeGreaterThan(.2)
-  await navigate(page, 'Descobrir')
-  await expect(page.getByRole('heading', { name: 'Lançamentos no Audius' })).toBeVisible()
+  await page.getByRole('searchbox').fill('enriqeu julaino')
+  await expect(page.getByRole('heading', { name: 'Clipes da seleção' })).toBeVisible()
+  await page.getByRole('button', { name: /Abrir O Céu Explica Tudo/ }).click()
+
+  const preview = page.getByRole('dialog', { name: 'O Céu Explica Tudo' })
+  const frame = preview.locator('iframe')
+  await expect(preview.getByRole('button', { name: 'Capa' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(preview.locator('img')).toHaveAttribute('src', /i\.ytimg\.com\/vi\/3IUpXaFsW64\//)
+  await expect(frame).toHaveCount(0)
+  await preview.getByRole('button', { name: 'Ver clipe' }).click()
+  await expect(frame).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/3IUpXaFsW64?playsinline=1')
+  const size = await frame.boundingBox()
+  expect(size?.width).toBeGreaterThanOrEqual(200)
+  expect(size?.height).toBeGreaterThanOrEqual(200)
+  await preview.getByRole('button', { name: 'Capa' }).click()
+  await expect(frame).toHaveCount(0)
+  await context.setOffline(true)
+  await expect(preview.getByRole('button', { name: 'Ver clipe' })).toBeDisabled()
+  await expect(preview.getByText('Conecte-se para assistir ao clipe.')).toBeVisible()
 })
 
-test('toca, baixa o original licenciado e toca offline em tela de celular', async ({ page, context }) => {
-  test.skip(process.env.ACERVO_TEST_LIVE !== '1', 'Teste depende da disponibilidade do catálogo externo.')
-  await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/buscar?termo=Samba%20Rock%20Samba&filtro=baixar')
-  await expect(page.getByRole('heading', { name: 'Faixas livres' })).toBeVisible({ timeout: 16_000 })
-  await expect(page.getByRole('link', { name: /Buscar no (YouTube|Spotify|Apple Music)/ })).toHaveCount(0)
-  const play = page.getByRole('button', { name: 'Reproduzir Samba Rock Samba', exact: true })
-  await play.click()
-  await expect.poll(() => page.locator('audio').evaluate(audio => (audio as HTMLAudioElement).currentTime)).toBeGreaterThan(.2)
-  await page.getByRole('button', { name: 'Baixar Samba Rock Samba', exact: true }).click()
-  await expect(page.getByText('Faixa disponível offline em Biblioteca → Baixadas.')).toBeVisible({ timeout: 30_000 })
-  await navigate(page, 'Biblioteca')
-  await page.getByRole('button', { name: 'Baixadas', exact: true }).click()
-  await expect(play).toBeVisible()
-  await page.getByRole('button', { name: 'Opções de Samba Rock Samba', exact: true }).click()
-  await expect(page.getByRole('link', { name: 'CC BY-SA 4.0' })).toBeVisible()
-  await page.getByRole('button', { name: 'Fechar', exact: true }).click()
-  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
-  await context.setOffline(true)
-  await page.reload()
-  await play.click()
-  await expect.poll(() => page.locator('audio').evaluate(audio => (audio as HTMLAudioElement).currentTime)).toBeGreaterThan(.2)
-  await expect(page.locator('audio')).toHaveAttribute('src', /^blob:/)
+test('valida links do YouTube e volta ao player local em pausa', async ({ page }) => {
+  await page.route('https://www.youtube-nocookie.com/embed/**', route => route.fulfill({ contentType: 'text/html', body: '<title>Player de teste</title>' }))
+  await page.goto('/clipes')
+  const url = page.getByRole('textbox', { name: 'Link do YouTube' })
+  await url.fill('https://youtube.com.example.test/watch?v=PnAMEe0GGG8')
+  await page.getByRole('button', { name: 'Abrir clipe', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('Cole o endereço de um vídeo do YouTube')
+  await url.fill('https://youtu.be/PnAMEe0GGG8')
+  await page.getByRole('button', { name: 'Abrir clipe', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Vidinha de Balada' })).toBeVisible()
+  await page.getByRole('button', { name: 'Fechar clipe' }).click()
+
+  await importFiles(page, [wave('Vidinha de Balada', 290, 'Henrique e Juliano')], 1)
+  await page.getByRole('button', { name: 'Reproduzir Vidinha de Balada', exact: true }).click()
+  const audio = page.locator('audio')
+  await expect.poll(() => audio.evaluate(element => (element as HTMLAudioElement).currentTime)).toBeGreaterThan(.1)
+  await page.getByRole('button', { name: 'Abrir Tocando agora' }).click()
+  const player = page.getByRole('dialog', { name: 'Tocando agora' })
+  await expect(player.locator('.player-cover img')).toHaveAttribute('src', /i\.ytimg\.com\/vi\/PnAMEe0GGG8\//)
+  await player.getByRole('button', { name: 'Ver clipe' }).click()
+  const video = page.getByRole('dialog', { name: 'Vidinha de Balada' })
+  await expect(video.locator('iframe')).toBeVisible()
+  await expect.poll(() => audio.evaluate(element => (element as HTMLAudioElement).paused)).toBe(true)
+  await video.getByRole('button', { name: 'Capa' }).click()
+  await expect(player.getByRole('button', { name: 'Reproduzir', exact: true })).toBeVisible()
+  await expect(page.locator('iframe')).toHaveCount(0)
 })
