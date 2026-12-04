@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.npm-cache/
+.vite/
+test-results/
+playwright-report/
+.env*
