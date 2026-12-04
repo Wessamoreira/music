@@ -3,6 +3,7 @@ import { db, type Favorite, type PlayEvent, type Playlist, type PlaylistEntry, t
 import { audioTypes } from '../storage/library'
 import { chooseMediaBackend, discardStagedMedia, getMedia, stageMedia } from '../storage/media'
 import { inspect } from '../../workers/inspect'
+import { readCommonsCredit } from '../providers/commons-credit'
 
 const maximumMedia = 128 * 1024 * 1024
 const maximumMetadata = 8 * 1024 * 1024
@@ -112,13 +113,15 @@ function parseBackup(value: unknown): BackupData {
     if (!Object.hasOwn(audioTypes, extension) || audioTypes[extension] !== track.mime) throw new Error('Formato de áudio inválido no backup.')
     const hash = text(track.hash, 64)
     if (!hashPattern.test(hash) || typeof track.media !== 'boolean') throw new Error('Uma faixa está incompleta no manifesto.')
+    const credit = readCommonsCredit(track.credit)
+    if (track.credit !== undefined && !credit) throw new Error('Uma faixa tem créditos ou licença inválidos no backup.')
     return {
       id: id(track.id), title: text(track.title), artist: text(track.artist), album: text(track.album),
       isrc: track.isrc === undefined ? undefined : text(track.isrc),
       duration: track.duration === undefined ? undefined : positive(track.duration),
       bitrate: track.bitrate === undefined ? undefined : positive(track.bitrate),
       media: track.media, extension, hash, mime: audioTypes[extension],
-      bytes: positive(track.bytes), addedAt: positive(track.addedAt),
+      bytes: positive(track.bytes), addedAt: positive(track.addedAt), credit,
     }
   })
   const playlists = list(data.playlists).map(item => ({ id: id(item.id), name: text(item.name), updatedAt: positive(item.updatedAt) }))
@@ -212,13 +215,14 @@ export async function restoreBackup(file: File, replace: boolean, progress: Prog
           const newId = match?.id ?? crypto.randomUUID()
           const { media, ...metadata } = track
           remap.set(track.id, newId)
-          if (!match) nextTracks.push({ ...metadata, id: newId, backend: media ? backend : 'indexeddb' })
+          if (!match) nextTracks.push({ ...metadata, id: newId, backend: media ? backend : 'indexeddb', missingMedia: !media })
+          else if ((!media || alreadyHasMedia) && !match.credit && track.credit) nextTracks.push({ ...match, credit: track.credit })
           if (media) {
             const entry = files.get(`media/${track.id}.${track.extension}`)!
             const blob = await entry.getData(new BlobWriter(track.mime), { checkSignature: true, signal })
             if (blob.size !== track.bytes || (await inspect(blob, false, signal)).hash !== track.hash) throw new Error(`O áudio de “${track.title}” não passou pela verificação.`)
             if (!alreadyHasMedia) {
-              if (match) nextTracks.push({ ...match, backend })
+              if (match) nextTracks.push({ ...match, backend, missingMedia: false, credit: match.credit ?? track.credit })
               if (backend === 'opfs') {
                 await assertOwner()
                 stagedIds.push(newId)

@@ -1,9 +1,12 @@
 import { db, type Repeat, type Track } from '../storage/db'
 import { getMedia } from '../storage/media'
 import type { AudiusTrack } from '../providers/audius'
+import type { CommonsTrack } from '../providers/commons'
 
-export type Playable = (Track & { source: 'local' }) | AudiusTrack
-export const localTrack = (track: Track): Playable => ({ ...track, source: 'local' })
+export type LocalTrack = Track & { source: 'local' }
+export type Playable = LocalTrack | AudiusTrack | CommonsTrack
+export const localTrack = (track: Track): LocalTrack => ({ ...track, source: 'local' })
+export const catalogLabels = { commons: 'Wikimedia Commons', audius: 'Audius' } as const
 
 type Status = 'idle' | 'loading' | 'playing' | 'paused' | 'buffering' | 'ended' | 'error'
 interface PlayerState {
@@ -82,9 +85,9 @@ class AudioEngine {
     })
     this.audio.addEventListener('error', () => {
       if (!this.state.current || !this.audio.error || !this.audio.getAttribute('src')) return
-      const error = this.state.current.source === 'audius'
-        ? 'O Audius não conseguiu reproduzir esta faixa. Abra na fonte ou tente outra faixa.'
-        : 'O navegador não conseguiu reproduzir este arquivo de áudio.'
+      const source = this.state.current.source
+      const error = source === 'local' ? 'O navegador não conseguiu reproduzir este arquivo de áudio.'
+        : `Não foi possível reproduzir a faixa de ${catalogLabels[source]}. Tente novamente.`
       this.set({ status: 'error', error })
     })
     this.audio.addEventListener('ended', () => {
@@ -184,8 +187,7 @@ class AudioEngine {
         this.objectUrl = URL.createObjectURL(blob)
         this.audio.src = this.objectUrl
       } else {
-        if (!track.streamUrl) throw new Error('Esta faixa está disponível somente no Audius.')
-        if (!navigator.onLine) throw new Error('Conecte-se à internet para ouvir esta faixa do Audius.')
+        if (!navigator.onLine) throw new Error('Conecte-se à internet para ouvir esta faixa do catálogo.')
         this.audio.src = track.streamUrl
       }
       if (this.wantsPlay) await this.tryPlay(request)
@@ -361,7 +363,7 @@ class AudioEngine {
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: track.title, artist: track.artist,
-        album: track.source === 'local' ? track.album : 'Audius',
+        album: track.source === 'local' ? track.album : catalogLabels[track.source],
         artwork: artwork ? [{ src: artwork }] : [],
       })
       navigator.mediaSession.setPositionState?.()

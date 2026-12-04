@@ -5,8 +5,7 @@ export interface AudiusTrack {
   artist: string
   duration?: number
   artwork?: string
-  url: string
-  streamUrl?: string
+  streamUrl: string
 }
 
 export const audiusTerms = 'https://audius.co/documents/ApiTerms.pdf'
@@ -19,7 +18,6 @@ interface AudiusResponse {
   duration?: unknown
   artwork?: { '150x150'?: unknown; '480x480'?: unknown }
   user?: { name?: unknown }
-  permalink?: unknown
   is_streamable?: unknown
   access?: { stream?: unknown }
   stream_conditions?: unknown
@@ -39,8 +37,8 @@ function httpsUrl(value: unknown) {
 function mapTrack(item: AudiusResponse): AudiusTrack | undefined {
   if (typeof item.id !== 'string' || !/^[a-z0-9]+$/i.test(item.id)) return
   if (typeof item.title !== 'string' || typeof item.user?.name !== 'string') return
-  if (typeof item.permalink !== 'string' || !/^\/[a-z0-9_-]+\/[a-z0-9_-]+\/?$/i.test(item.permalink)) return
   const publicStream = item.is_streamable === true && item.access?.stream === true && item.is_stream_gated !== true && !item.stream_conditions
+  if (!publicStream) return
   return {
     id: 'audius:' + item.id,
     source: 'audius',
@@ -48,8 +46,7 @@ function mapTrack(item: AudiusResponse): AudiusTrack | undefined {
     artist: item.user.name.slice(0, 250),
     duration: typeof item.duration === 'number' ? item.duration : undefined,
     artwork: httpsUrl(item.artwork?.['480x480']) ?? httpsUrl(item.artwork?.['150x150']),
-    url: 'https://audius.co' + item.permalink,
-    streamUrl: publicStream ? api + '/tracks/' + item.id + '/stream' : undefined,
+    streamUrl: api + '/tracks/' + item.id + '/stream',
   }
 }
 

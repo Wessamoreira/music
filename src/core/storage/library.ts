@@ -1,6 +1,7 @@
 import { db, type Track, withLibraryWrite } from './db'
 import { chooseMediaBackend, discardStagedMedia, getMedia, stageMedia } from './media'
 import { inspect } from '../../workers/inspect'
+import type { CommonsCredit } from '../providers/commons-credit'
 
 export const audioTypes: Record<string, string> = {
   mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', aac: 'audio/aac',
@@ -46,7 +47,7 @@ function audioOnlyMetadata(media: Blob, signal?: AbortSignal) {
   })
 }
 
-export async function importTrack(file: File, signal?: AbortSignal): Promise<'added' | 'duplicate'> {
+export async function importTrack(file: File, signal?: AbortSignal, credit?: CommonsCredit): Promise<'added' | 'duplicate'> {
   const extension = file.name.split('.').at(-1)?.toLowerCase() || ''
   const mime = audioTypes[extension]
   if (!Object.hasOwn(audioTypes, extension) || !file.size) throw new Error('Selecione um arquivo de áudio válido.')
@@ -57,18 +58,28 @@ export async function importTrack(file: File, signal?: AbortSignal): Promise<'ad
 
   return withLibraryWrite(async (assertOwner) => {
     const existing = await db.tracks.where('hash').equals(details.hash).first()
-    if (existing && await getMedia(existing).catch(() => null)) return 'duplicate'
+    if (existing && await getMedia(existing).catch(() => null)) {
+      signal?.throwIfAborted()
+      if (credit && !existing.credit) {
+        await db.transaction('rw', db.tracks, db.locks, async () => {
+          await assertOwner()
+          await db.tracks.update(existing.id, { credit })
+        })
+      }
+      return 'duplicate'
+    }
     const duration = await audioOnlyMetadata(blob, signal)
     const backend = await chooseMediaBackend()
     const id = crypto.randomUUID()
     const track: Track = {
       id, backend, hash: details.hash, mime, extension, duration: duration ?? details.duration,
-      artist: cleanText(details.artist, 'Artista desconhecido'),
-      title: cleanText(details.title, cleanText(file.name.replace(/\.[^.]+$/, ''), 'Faixa sem título')),
+      artist: credit?.author ?? cleanText(details.artist, 'Artista desconhecido'),
+      title: credit?.title ?? cleanText(details.title, cleanText(file.name.replace(/\.[^.]+$/, ''), 'Faixa sem título')),
       album: cleanText(details.album, ''),
       isrc: cleanText(details.isrc, '') || undefined,
       bitrate: details.bitrate,
       bytes: blob.size, addedAt: Date.now(),
+      credit: credit ?? existing?.credit,
     }
     try {
       if (backend === 'opfs') {

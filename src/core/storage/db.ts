@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie'
+import type { CommonsCredit } from '../providers/commons-credit'
 
 export interface Track {
   id: string
@@ -14,6 +15,8 @@ export interface Track {
   extension: string
   addedAt: number
   backend: 'opfs' | 'indexeddb'
+  credit?: CommonsCredit
+  missingMedia?: boolean
 }
 
 export interface Playlist { id: string; name: string; updatedAt: number }

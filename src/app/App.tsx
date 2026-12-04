@@ -4,10 +4,12 @@ import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from
 import { Compass, Heart, House, LibraryBig, ListEnd, ListMusic, Pencil, Plus, Search, Settings2, Trash2, Upload, WifiOff } from 'lucide-react'
 import { db, type Playlist } from '../core/storage/db'
 import { audioTypes, formatError, importTrack, removeTrack, toggleFavorite } from '../core/storage/library'
+import { saveCommonsTrack } from '../core/storage/downloads'
+import type { CommonsTrack } from '../core/providers/commons'
 import { addToPlaylist, changePlaylistOrder, createPlaylist, deletePlaylist, renamePlaylist } from '../core/storage/playlists'
 import { repairJournal } from '../core/storage/media'
 import { localTrack, player, type Playable } from '../core/audio/player'
-import { Artwork, Brand, Dialog } from '../design/components'
+import { Artwork, Brand, Credit, Dialog, DownloadProgress, type DownloadControls } from '../design/components'
 import { DiscoverPage } from '../features/catalog'
 import { SearchPage } from '../features/search'
 import { Home, LibraryPage, PlaylistPage } from '../features/library'
@@ -33,6 +35,7 @@ export function App() {
   const [opening, setOpening] = useState(false)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [activeDownload, setActiveDownload] = useState<DownloadControls['active']>()
   const [importReport, setImportReport] = useState<{ total: number; processed: number; added: number; duplicates: number; failures: string[]; cancelled?: boolean }>()
   const [trackMenu, setTrackMenu] = useState<{ track: Playable; playlist?: string }>()
   const [trackDelete, setTrackDelete] = useState<Playable>()
@@ -45,11 +48,13 @@ export function App() {
   const [restoreId, setRestoreId] = useState<string>()
   const importInput = useRef<HTMLInputElement>(null)
   const importJob = useRef<AbortController>(undefined)
+  const downloadJob = useRef<AbortController>(undefined)
   const noticeTimer = useRef<number>(undefined)
   const main = useRef<HTMLElement>(null)
   const previousRoute = useRef(location.pathname)
   const { needRefresh: [needsUpdate], updateServiceWorker } = useRegisterSW()
   const tracks = useMemo(() => data.tracks.map(localTrack), [data.tracks])
+  const saved = useMemo(() => new Map(tracks.flatMap(track => track.credit && !track.missingMedia ? [[track.credit.pageId, track] as const] : [])), [tracks])
   const favorites = new Set(data.favorites.map(item => item.trackId))
   const artists = useMemo(() => {
     const byId = new Map(data.tracks.map(track => [track.id, track.artist]))
@@ -64,6 +69,7 @@ export function App() {
     }).catch(() => {})
     return () => {
       importJob.current?.abort()
+      downloadJob.current?.abort()
       window.clearTimeout(noticeTimer.current)
     }
   }, [])
@@ -107,6 +113,33 @@ export function App() {
     if (importJob.current) return
     if (busy) return notify('Aguarde a operação em andamento.')
     importInput.current?.click()
+  }
+
+  async function download(track: CommonsTrack) {
+    if (busy || downloadJob.current || saved.has(track.credit.pageId)) return
+    if (!online) return notify('Conecte-se à internet para baixar esta faixa.')
+    const job = new AbortController()
+    downloadJob.current = job
+    setBusy(true)
+    setActiveDownload({ track, received: 0 })
+    if (navigator.storage?.persist) void navigator.storage.persist().catch(() => {})
+    let lastUpdate = 0
+    try {
+      await saveCommonsTrack(track, job.signal, received => {
+        if (received === track.bytes || Date.now() - lastUpdate >= 120) {
+          lastUpdate = Date.now()
+          setActiveDownload({ track, received })
+        }
+      })
+      notify('Faixa disponível offline em Biblioteca → Baixadas.')
+    } catch (error) {
+      notify(job.signal.aborted ? 'Download cancelado.' : error instanceof TypeError
+        ? 'Não foi possível baixar o áudio. Confira a conexão e tente novamente.' : formatError(error))
+    } finally {
+      downloadJob.current = undefined
+      setActiveDownload(undefined)
+      setBusy(false)
+    }
   }
 
   async function importFiles(files: File[]) {
@@ -190,6 +223,7 @@ export function App() {
   }
   const mobileNav = navItems.filter(item => item.to !== '/descobrir')
   const busyImport = !!importJob.current
+  const downloads: DownloadControls = { saved, busy, active: activeDownload, save: track => void download(track), cancel: () => downloadJob.current?.abort() }
 
   return <div className={`app ${current ? 'has-player' : ''}`}>
     <a className="skip-link" href="#conteudo" onClick={event => {
@@ -211,9 +245,10 @@ export function App() {
       {!online && <div className="offline-notice" role="status"><WifiOff size={17} /> Offline. Sua biblioteca está disponível.</div>}
       {status === 'loading' && <p role="status" className="loading-app">Abrindo a biblioteca…</p>}
       {status === 'error' && <p className="message" role="alert">O navegador não abriu a biblioteca local. Verifique se ele permite armazenamento neste site e tente reabrir.</p>}
+      <DownloadProgress downloads={downloads} />
       {status === 'ready' && <Routes>
         <Route path="/" element={<Home {...props} />} />
-        <Route path="/buscar" element={<SearchPage tracks={tracks} current={current?.id} more={more} online={online} />} />
+        <Route path="/buscar" element={<SearchPage tracks={tracks} current={current?.id} more={more} online={online} downloads={downloads} onImport={onImport} />} />
         <Route path="/biblioteca" element={<LibraryPage {...props} />} />
         <Route path="/playlist/:id" element={<PlaylistPage {...props} />} />
         <Route path="/descobrir" element={<DiscoverPage online={online} current={current?.id} artists={artists} />} />
@@ -231,7 +266,7 @@ export function App() {
       event.currentTarget.value = ''
       void importFiles(files)
     }} />
-    {opening && current && <PlayerDialog close={() => setOpening(false)} favoriteIds={favorites} notify={notify} />}
+    {opening && current && <PlayerDialog close={() => setOpening(false)} favoriteIds={favorites} notify={notify} downloads={downloads} />}
     {importReport && <Dialog title="Importação de áudio" close={() => { if (!busyImport) setImportReport(undefined) }}>
       <h2>{busyImport ? 'Importando áudio' : 'Importação de áudio'}</h2>
       <progress aria-label="Arquivos processados" value={importReport.processed} max={importReport.total} />
@@ -248,6 +283,7 @@ export function App() {
     </Dialog>}
     {trackMenu && <Dialog title="Opções da faixa" close={() => setTrackMenu(undefined)}>
       <div className="dialog-track"><Artwork track={trackMenu.track} /><div><h2>{trackMenu.track.title}</h2><p>{trackMenu.track.artist}</p></div></div>
+      {trackMenu.track.source === 'local' && trackMenu.track.credit && <Credit credit={trackMenu.track.credit} />}
       <div className="menu-actions">
         <button onClick={() => void action(async () => { await toggleFavorite(trackMenu.track.id); setTrackMenu(undefined) })}><Heart size={20} /> {favorites.has(trackMenu.track.id) ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}</button>
         <button onClick={() => { player.addToQueue(trackMenu.track); setTrackMenu(undefined); notify('Faixa disponível na fila.') }}><ListEnd size={20} /> Adicionar à fila</button>

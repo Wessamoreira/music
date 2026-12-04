@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Compass, ExternalLink, UserRound } from 'lucide-react'
+import { Compass, UserRound } from 'lucide-react'
 import { Link } from 'react-router'
 import { player } from '../core/audio/player'
 import { audiusPrivacy, audiusTerms, listAudius, type AudiusTrack } from '../core/providers/audius'
@@ -49,6 +49,12 @@ export function DiscoverPage({ online, current, artists }: { online: boolean; cu
         to={`/biblioteca?artista=${encodeURIComponent(artist)}`}><UserRound size={21} /> {artist}</Link>)}</div>
     </section>}
     {!online ? <Empty title="Descoberta offline" icon={<Compass size={29} />}><p>Reconecte-se para consultar as novidades. Suas músicas locais continuam na Biblioteca.</p></Empty> : <>
+      <section className="section">
+        <h2>Para baixar e ouvir offline</h2>
+        <p className="muted">Explore gravações livres e salve o arquivo original no dispositivo.</p>
+        <div className="filter-bar search-filters">{['Samba', 'Jazz', 'Piano'].map(genre => <Link key={genre} className="button secondary"
+          to={`/buscar?termo=${encodeURIComponent(genre)}&filtro=baixar`}>{genre}</Link>)}</div>
+      </section>
       {loading && <p className="muted" role="status">Consultando o Audius…</p>}
       {(['latest', 'trending'] as const).map(section => {
         const tracks = data[section]
@@ -59,7 +65,6 @@ export function DiscoverPage({ online, current, artists }: { online: boolean; cu
           {!!tracks?.length && <TrackList tracks={tracks} active={current} onPlay={track => player.start(track, tracks.filter(item => item.streamUrl))} />}
         </section>
       })}
-      <div className="external-search"><a href="https://music.apple.com/br/playlist/top-100-brasil/pl.11ac7cc7d09741c5822e8c66e5c7edbb" target="_blank" rel="noreferrer">Top 100: Brasil no Apple Music <ExternalLink size={15} /></a></div>
       <AudiusLegal />
     </>}
   </>

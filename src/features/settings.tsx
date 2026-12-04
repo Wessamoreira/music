@@ -181,7 +181,7 @@ export function Settings({ data, installation, busy, onBusy, notify, needsUpdate
     </section>
     <section className="settings-group">
       <h2><ShieldCheck size={22} /> Privacidade e versão</h2>
-      <p>Sua biblioteca e seu histórico ficam no dispositivo. A busca online consulta Audius e o catálogo da Apple. A reprodução online usa o Audius.</p>
+      <p>Sua biblioteca e seu histórico ficam no dispositivo. A busca online consulta Audius e Wikimedia Commons. As gravações livres que você baixa ficam em Biblioteca → Baixadas.</p>
       <p className="muted">Acervo 0.1.0</p>
     </section>
     {installHelp && <Dialog title="Instalar aplicativo" close={() => setInstallHelp(false)}>

@@ -48,7 +48,7 @@ export function Home({ data, current, recentLocal, onImport, more }: LibraryProp
         </div>
       </section>
       <div className="home-discover">
-        <div><h2>Descobrir</h2><p>Ouça lançamentos e encontre novas faixas no Audius.</p></div>
+        <div><h2>Descobrir</h2><p>Encontre músicas para tocar aqui e gravações livres para baixar.</p></div>
         <Link className="button secondary" to="/descobrir">Explorar catálogo</Link>
       </div>
     </> : <>
@@ -76,7 +76,7 @@ export function Home({ data, current, recentLocal, onImport, more }: LibraryProp
   </>
 }
 
-const filters = ['Músicas', 'Álbuns', 'Artistas', 'Playlists', 'Favoritos'] as const
+const filters = ['Músicas', 'Baixadas', 'Álbuns', 'Artistas', 'Playlists', 'Favoritos'] as const
 type Filter = typeof filters[number]
 
 export function LibraryPage({ data, current, onImport, more, editPlaylist }: LibraryProps) {
@@ -92,6 +92,7 @@ export function LibraryPage({ data, current, onImport, more, editPlaylist }: Lib
   const playable = sorted.filter(track => {
     if (artist !== null) return track.artist === artist
     if (albumKey !== null) return `${track.album}\0${track.artist}` === albumKey
+    if (filter === 'Baixadas') return !!track.credit && !track.missingMedia
     return filter !== 'Favoritos' || favoriteIds.has(track.id)
   }).map(localTrack)
   const groupBy = (key: (track: Track) => string) => {
@@ -130,7 +131,7 @@ export function LibraryPage({ data, current, onImport, more, editPlaylist }: Lib
           <ListMusic size={24} /><span><strong>{list.name}</strong><small>{data.entries.filter(entry => entry.playlistId === list.id).length} faixas</small></span>
         </Link>)}
       </div> : <Empty title="Nenhuma playlist" />}
-    </section> : !data.tracks.length ? <Empty title="Sua biblioteca está vazia" icon={<LibraryBig size={28} />}>
+    </section> : !data.tracks.length && filter !== 'Baixadas' ? <Empty title="Sua biblioteca está vazia" icon={<LibraryBig size={28} />}>
       <p>Importe arquivos de áudio para encontrá-los aqui.</p><button className="button secondary" onClick={onImport}><Upload size={17} /> Importar arquivos</button>
     </Empty> : !detail && filter === 'Álbuns' ? <section className="section">
       <h2>Álbuns</h2><div className="collection-grid">{[...groupBy(track => `${track.album}\0${track.artist}`)].map(([key, items]) => <CollectionTile
@@ -140,9 +141,12 @@ export function LibraryPage({ data, current, onImport, more, editPlaylist }: Lib
         <UserRound size={23} /><span><strong>{name}</strong><small>{items.length} faixas</small></span>
       </button>)}</div>
     </section> : <section className="section">
-      {!detail && <h2>{filter === 'Favoritos' ? 'Favoritos' : 'Faixas'}</h2>}
+      {!detail && <h2>{filter === 'Favoritos' || filter === 'Baixadas' ? filter : 'Faixas'}</h2>}
       {playable.length ? <TrackList tracks={playable} active={active} onPlay={track => player.start(track, playable)} onMore={more} />
-        : <Empty title={filter === 'Favoritos' ? 'Nenhum favorito' : 'Nenhuma faixa aqui'} icon={filter === 'Favoritos' ? <Heart size={29} /> : <Music2 size={28} />} />}
+        : <Empty title={filter === 'Baixadas' ? 'Nenhuma faixa baixada' : filter === 'Favoritos' ? 'Nenhum favorito' : 'Nenhuma faixa aqui'}
+          icon={filter === 'Favoritos' ? <Heart size={29} /> : <Music2 size={28} />}>
+          {filter === 'Baixadas' && <Link className="button secondary" to="/descobrir">Explorar faixas para baixar</Link>}
+        </Empty>}
     </section>}
   </>
 }

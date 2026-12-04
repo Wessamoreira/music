@@ -1,8 +1,8 @@
-import { ChevronDown, ChevronUp, ExternalLink, Heart, ListMusic, LoaderCircle, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Heart, ListMusic, LoaderCircle, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, X } from 'lucide-react'
 import { useState, useSyncExternalStore } from 'react'
-import { player } from '../core/audio/player'
+import { catalogLabels, player } from '../core/audio/player'
 import { toggleFavorite } from '../core/storage/library'
-import { Artwork, Dialog, Empty, formatTime } from '../design/components'
+import { Artwork, Credit, Dialog, DownloadButton, DownloadProgress, Empty, formatTime, type DownloadControls } from '../design/components'
 
 function isActive(status: string) {
   return ['playing', 'buffering', 'loading'].includes(status)
@@ -16,7 +16,7 @@ export function MiniPlayer({ show }: { show: () => void }) {
   const progress = state.duration > 0 ? Math.min(1, state.position / state.duration) : 0
   return <aside className="mini-player" aria-label="Mini-player">
     <button className="mini-track" onClick={show} aria-label="Abrir Tocando agora">
-      <Artwork track={track} /><span className="track-copy"><strong>{track.title}</strong><span>{state.error ?? (track.artist + (track.source === 'audius' ? ' · Audius' : ''))}</span></span>
+      <Artwork track={track} /><span className="track-copy"><strong>{track.title}</strong><span>{state.error ?? (track.artist + (track.source === 'local' ? '' : ` · ${catalogLabels[track.source]}`))}</span></span>
     </button>
     <button className="icon-button" onClick={player.toggle} aria-label={playing ? 'Pausar' : 'Reproduzir'}>
       {playing ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" />}
@@ -28,7 +28,9 @@ export function MiniPlayer({ show }: { show: () => void }) {
   </aside>
 }
 
-export function PlayerDialog({ close, favoriteIds, notify }: { close: () => void; favoriteIds: Set<string>; notify: (message: string) => void }) {
+export function PlayerDialog({ close, favoriteIds, notify, downloads }: {
+  close: () => void; favoriteIds: Set<string>; notify: (message: string) => void; downloads: DownloadControls
+}) {
   const state = useSyncExternalStore(player.subscribe, player.getState)
   const [queueOpen, setQueueOpen] = useState(false)
   const { current: track, duration, position, repeat, shuffled, status } = state
@@ -60,9 +62,11 @@ export function PlayerDialog({ close, favoriteIds, notify }: { close: () => void
         {track.source === 'local' ? <button className={`icon-button ${favorite ? 'on' : ''}`} aria-pressed={favorite}
           aria-label={favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
           onClick={() => void toggleFavorite(track.id).catch(() => notify('Não foi possível atualizar o favorito.'))}><Heart size={23} fill={favorite ? 'currentColor' : 'none'} /></button>
-          : <a className="icon-button" href={track.url} target="_blank" rel="noreferrer" aria-label="Abrir faixa no Audius"><ExternalLink size={21} /></a>}
+          : track.source === 'commons' && <DownloadButton track={track} downloads={downloads} />}
       </div>
       {track.source === 'audius' && <p className="source-note">Audius · reprodução online</p>}
+      {track.source !== 'audius' && track.credit && <Credit credit={track.credit} />}
+      {downloads.active?.track.id === track.id && <DownloadProgress downloads={downloads} />}
       {state.error && <p role="alert" className="message">{state.error}</p>}
       {status === 'buffering' && <p role="status" className="muted buffering"><LoaderCircle size={16} /> Carregando áudio…</p>}
       <div className="player-slider">
