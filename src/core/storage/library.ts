@@ -145,7 +145,3 @@ export async function toggleFavorite(trackId: string) {
     else if (await db.tracks.get(trackId)) await db.favorites.add({ trackId, createdAt: Date.now() })
   })
 }
-
-export function searchKey(value: string) {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR').trim()
-}

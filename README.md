@@ -28,6 +28,7 @@ A [prévia no GitHub Pages](https://wessamoreira.github.io/music/) é construíd
 - O player usa um único elemento de áudio. Ele mantém a reprodução enquanto a pessoa muda de tela e restaura a última posição em pausa quando o app reabre. A Media Session integra ações e metadados nos navegadores compatíveis.
 - Em Ajustes, exporte um ZIP completo ou somente a biblioteca. Esta versão aceita até 128 MiB de áudio e 15 MiB de capas num backup completo. A restauração verifica o índice e o SHA-256 dos arquivos antes de publicar as mudanças. No modo mesclar, o índice deduplica pelo hash e preserva playlists reinseridas por ID.
 - A interface inclui importação de vários arquivos, busca sem acentos, navegação por artista e álbum, favoritos, histórico, playlists, repetição, aleatório e fila ordenável por botões.
+- A busca encontra correspondências próximas na biblioteca e consulta Audius e o catálogo brasileiro da Apple após uma pausa na digitação. Os resultados têm filtros por músicas, artistas e álbuns. A faixa pública do Audius abre no player, e o item do catálogo da Apple abre no Apple Music.
 
 ## Prova das fontes oficiais
 
@@ -54,5 +55,7 @@ npm.cmd test
 O teste ao vivo consulta os catálogos oficiais e requer internet. A auditoria e o lockfile incluem um override de build para versões corrigidas de `glob` e `minimatch` na cadeia do Workbox. O service worker e as rotas offline fazem parte do teste da versão de produção.
 
 Em 03/12/2026, o build passou e o Chrome 158 no Windows passou nos quatro cenários, incluindo reprodução offline após recarga, restauração ZIP em outro perfil, fallback IndexedDB e consulta real aos catálogos com reprodução no Audius. A auditoria npm encontrou zero vulnerabilidades conhecidas para este lockfile.
+
+A revisão da busca foi validada com o catálogo ao vivo no Chrome em viewport de celular. O cenário digita “enriqeu julaino”, confirma Henrique & Juliano como melhor resultado e verifica os filtros de artistas e álbuns. A busca local também tem teste de troca de letras.
 
 O aceite em iPhone e Android físicos ainda precisa cobrir instalação, tela bloqueada, Bluetooth, chamadas, retomada e backups próximos do limite. Também ficam para validação o comportamento com bibliotecas de 10 mil faixas e o desempenho em aparelhos de entrada.
