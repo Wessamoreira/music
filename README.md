@@ -28,7 +28,13 @@ A [prévia no GitHub Pages](https://wessamoreira.github.io/music/) é construíd
 - O player usa um único elemento de áudio. Ele mantém a reprodução enquanto a pessoa muda de tela e restaura a última posição em pausa quando o app reabre. A Media Session integra ações e metadados nos navegadores compatíveis.
 - Em Ajustes, exporte um ZIP completo ou somente a biblioteca. Esta versão aceita até 128 MiB de áudio e 15 MiB de capas num backup completo. A restauração verifica o índice e o SHA-256 dos arquivos antes de publicar as mudanças. No modo mesclar, o índice deduplica pelo hash e preserva playlists reinseridas por ID.
 - A interface inclui importação de vários arquivos, busca sem acentos, navegação por artista e álbum, favoritos, histórico, playlists, repetição, aleatório e fila ordenável por botões.
-- Gravações já salvas de versões anteriores continuam em **Biblioteca → Baixadas**. Seus créditos acompanham a faixa no player, nas opções da biblioteca e no backup.
+- **Biblioteca → Offline** mostra as faixas importadas e as gravações já salvas de versões anteriores. Os créditos destas gravações acompanham a faixa nas opções, no player e no backup.
+
+## Início e preferências
+
+- Selecione **Sertanejo**, **Modão** ou **Funk** no Início. Em **Ajustes → Preferências musicais**, escolha os estilos usados nas sugestões de **Para você**. O Acervo usa os gêneros embutidos nos arquivos e permite editar a classificação nas opções da faixa. Seguir um artista adiciona seu atalho ao Início.
+- Buscar por um artista abre suas músicas e álbuns da biblioteca, além dos clipes associados da seleção. O player de áudio mostra a capa do arquivo quando disponível. O menu **Opções da faixa** permite criar uma playlist com a faixa atual ou adicioná-la a uma que já existe.
+- **Suas mais ouvidas** é calculado no aparelho. Uma reprodução conta ao atingir 30 segundos de áudio ouvido ou metade da duração, o que for menor. O histórico antigo conserva as datas das escutas. Backups exportam estilos, artistas seguidos e as novas contagens. Ao mesclar cópias, vale a maior contagem por faixa para evitar duplicação ao restaurar o mesmo ZIP.
 
 ## Clipes do YouTube
 
@@ -45,6 +51,8 @@ npm.cmd run build
 npm.cmd test
 ```
 
-Os testes cobrem reprodução offline após recarga, restauração ZIP em outro perfil, fallback IndexedDB, busca com erros de digitação, validação de links e troca entre a capa e o clipe. Os cenários de clipes substituem a resposta do iframe para verificar a integração do Acervo de modo independente da disponibilidade do YouTube. A auditoria e o lockfile incluem um override de build para versões corrigidas de `glob` e `minimatch` na cadeia do Workbox.
+Os testes cobrem reprodução offline após recarga, restauração ZIP com preferências em outro perfil, fallback IndexedDB, busca com erros de digitação, alternância de capa e clipe, personalização e contagem de escutas sem crédito por avançar a faixa manualmente. Os cenários de clipes substituem a resposta do iframe para verificar a integração do Acervo de modo independente da disponibilidade do YouTube. Uma verificação adicional no Chrome em largura de celular atualizou uma biblioteca criada na versão anterior e tocou uma faixa que já estava marcada como favorita. A auditoria e o lockfile incluem um override de build para versões corrigidas de `glob` e `minimatch` na cadeia do Workbox.
+
+O catálogo de lançamentos permanece na etapa de validação. Os perfis públicos de alguns artistas no MusicBrainz oferecem discografias e dados de gravação, com cobertura a medir. A consulta de áudio ao Jamendo retornou aplicação de demonstração suspensa. O Palco MP3 permite baixar no site as faixas autorizadas pelos artistas e restringe extração automatizada e incorporação. [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API), [retornos da API do Jamendo](https://developer.jamendo.com/v3.0/response-codes), [termos do Palco MP3](https://www.palcomp3.com.br/aviso_legal.htm).
 
 O aceite em iPhone e Android físicos ainda precisa cobrir instalação, tela bloqueada, Bluetooth, chamadas, retomada e backups próximos do limite. Também ficam para validação o comportamento com bibliotecas de 10 mil faixas e o desempenho em aparelhos de entrada.

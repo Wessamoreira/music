@@ -37,6 +37,9 @@ class AudioEngine {
   private pendingSeek?: number
   private wantsPlay = false
   private lastSave = 0
+  private listenedSeconds = 0
+  private counted = false
+  private listeningSample?: { position: number; time: number }
   private channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('acervo-playback') : undefined
 
   constructor() {
@@ -47,19 +50,23 @@ class AudioEngine {
       if (this.audio.paused || !this.state.current) return
       this.set({ status: 'playing', error: undefined })
       this.channel?.postMessage('playing')
-      const trackId = this.state.current.id
-      void db.transaction('rw', db.history, db.tracks, async () => {
-        if (await db.tracks.get(trackId)) await db.history.put({ trackId, playedAt: Date.now() })
-      }).catch(() => {})
+      this.startListening()
+      this.recordListening(this.state.current.id, false)
       this.save()
     })
     this.audio.addEventListener('pause', () => {
       if (!this.audio.paused || this.audio.ended || !this.state.current || ['loading', 'error', 'ended'].includes(this.state.status)) return
+      this.sampleListening()
+      this.listeningSample = undefined
       this.set({ status: 'paused' })
       this.save()
     })
     this.audio.addEventListener('waiting', () => {
-      if (!this.audio.paused && this.state.current) this.set({ status: 'buffering' })
+      if (!this.audio.paused && this.state.current) {
+        this.sampleListening()
+        this.listeningSample = undefined
+        this.set({ status: 'buffering' })
+      }
     })
     this.audio.addEventListener('loadedmetadata', () => {
       if (this.audio.readyState < 1) return
@@ -70,10 +77,13 @@ class AudioEngine {
     this.audio.addEventListener('durationchange', () => this.updateTime())
     this.audio.addEventListener('timeupdate', () => {
       this.updateTime()
+      if (!this.audio.paused) this.sampleListening()
       if (Date.now() - this.lastSave > 5_000) this.save()
     })
+    this.audio.addEventListener('seeking', () => { this.listeningSample = undefined })
     this.audio.addEventListener('seeked', () => {
       this.updateTime()
+      if (!this.audio.paused && this.state.status === 'playing') this.startListening()
       this.save()
     })
     this.audio.addEventListener('error', () => {
@@ -82,6 +92,8 @@ class AudioEngine {
     })
     this.audio.addEventListener('ended', () => {
       if (!this.audio.ended) return
+      this.sampleListening()
+      this.resetListening()
       if (this.state.repeat === 'one') {
         this.seek(0)
         void this.tryPlay()
@@ -107,6 +119,40 @@ class AudioEngine {
   }
 
   getState = () => this.state
+
+  private resetListening() {
+    this.listenedSeconds = 0
+    this.counted = false
+    this.listeningSample = undefined
+  }
+
+  private startListening() {
+    this.listeningSample = { position: this.audio.currentTime, time: performance.now() }
+  }
+
+  private sampleListening() {
+    const previous = this.listeningSample
+    const track = this.state.current
+    if (!previous || !track || this.counted || this.audio.seeking) return
+    this.startListening()
+    const elapsed = (performance.now() - previous.time) / 1000
+    const progress = (this.audio.currentTime - previous.position) / this.audio.playbackRate
+    if (progress > 0 && progress <= elapsed + .4) this.listenedSeconds += Math.min(progress, elapsed + .04)
+    const duration = this.audio.duration
+    if (Number.isFinite(duration) && duration > 0 && this.listenedSeconds >= Math.min(30, duration / 2)) {
+      this.counted = true
+      this.recordListening(track.id, true)
+    }
+  }
+
+  private recordListening(trackId: string, qualified: boolean) {
+    void db.transaction('rw', db.history, db.tracks, async () => {
+      if (!(await db.tracks.get(trackId))) return
+      const previous = await db.history.get(trackId)
+      const count = (previous?.count ?? 0) + Number(qualified)
+      await db.history.put({ trackId, playedAt: Date.now(), count })
+    }).catch(() => {})
+  }
 
   private set(next: Partial<PlayerState>) {
     this.state = { ...this.state, ...next }
@@ -149,7 +195,7 @@ class AudioEngine {
   }
 
   start(track: Playable, context: Playable[] = [track]) {
-    const queue = [...new Map(context.map(item => [item.id, item])).values()]
+    const queue = [...new Map(context.filter(item => !item.missingMedia).map(item => [item.id, item])).values()]
     if (!queue.some(item => item.id === track.id)) queue.unshift(track)
     const order = this.state.shuffled ? [track, ...shuffle(queue.filter(item => item.id !== track.id))] : queue
     this.set({ queue, order })
@@ -157,9 +203,10 @@ class AudioEngine {
   }
 
   startShuffled(context: Playable[]) {
-    if (!context.length) return
-    const order = shuffle(context)
-    this.set({ queue: context, order, shuffled: true })
+    const queue = context.filter(track => !track.missingMedia)
+    if (!queue.length) return
+    const order = shuffle(queue)
+    this.set({ queue, order, shuffled: true })
     void this.select(order[0], true)
   }
 
@@ -167,6 +214,7 @@ class AudioEngine {
     const request = ++this.requestId
     this.wantsPlay = autoplay
     this.clearSource()
+    this.resetListening()
     this.pendingSeek = position
     this.set({ current: track, position, duration: track.duration ?? 0, status: 'loading', error: undefined })
     void this.setSystemMetadata(track, request)
@@ -232,6 +280,7 @@ class AudioEngine {
       this.pendingSeek = bounded
       this.set({ position: bounded })
     } else {
+      this.listeningSample = undefined
       this.audio.currentTime = bounded
       this.updateTime()
     }
@@ -281,13 +330,20 @@ class AudioEngine {
     this.save()
   }
 
-  addToQueue(track: Playable) {
-    if (this.state.queue.some(item => item.id === track.id)) return
-    if (!this.state.current) {
+  addToQueue(track: Playable, playNext = false) {
+    const { queue, order, current, shuffled } = this.state
+    const existing = order.findIndex(item => item.id === track.id)
+    const active = order.findIndex(item => item.id === current?.id)
+    if (existing >= 0 && (!playNext || existing <= active)) return
+    if (!current) {
       this.set({ queue: [track], order: [track] })
       void this.select(track, false)
     } else {
-      this.set({ queue: [...this.state.queue, track], order: [...this.state.order, track] })
+      const nextOrder = order.filter(item => item.id !== track.id)
+      nextOrder.splice(playNext ? active + 1 : nextOrder.length, 0, track)
+      let nextQueue = nextOrder
+      if (shuffled) nextQueue = existing >= 0 ? queue : [...queue, track]
+      this.set({ order: nextOrder, queue: nextQueue })
     }
     this.save()
   }
@@ -309,6 +365,7 @@ class AudioEngine {
     this.set(initial)
     this.set({ current: undefined, error: undefined })
     this.clearSource()
+    this.resetListening()
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = null
       try { navigator.mediaSession.setPositionState?.() } catch { /* optional */ }

@@ -1,7 +1,6 @@
-import { ChevronDown, ChevronUp, Film, Heart, ListMusic, LoaderCircle, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Heart, ListMusic, LoaderCircle, MoreHorizontal, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, X } from 'lucide-react'
 import { useState, useSyncExternalStore } from 'react'
-import { player } from '../core/audio/player'
-import { clipImage, matchTrackClip, type YouTubeClip } from '../core/providers/youtube'
+import { player, type Playable } from '../core/audio/player'
 import { toggleFavorite } from '../core/storage/library'
 import { Artwork, Credit, Dialog, Empty, formatTime } from '../design/components'
 
@@ -29,9 +28,9 @@ export function MiniPlayer({ show }: { show: () => void }) {
   </aside>
 }
 
-export function PlayerDialog({ close, favoriteIds, notify, online, onOpenClip }: {
-  close: () => void; favoriteIds: Set<string>; notify: (message: string) => void; online: boolean
-  onOpenClip: (clip: YouTubeClip) => void
+export function PlayerDialog({ close, favoriteIds, notify, more }: {
+  close: () => void; favoriteIds: Set<string>; notify: (message: string) => void
+  more: (track: Playable) => void
 }) {
   const state = useSyncExternalStore(player.subscribe, player.getState)
   const [queueOpen, setQueueOpen] = useState(false)
@@ -41,7 +40,6 @@ export function PlayerDialog({ close, favoriteIds, notify, online, onOpenClip }:
   const upcoming = state.order.slice(state.order.findIndex(item => item.id === track.id) + 1)
   const repeatLabels = { off: 'Repetição desligada', all: 'Repetir fila', one: 'Repetir faixa' }
   const favorite = favoriteIds.has(track.id)
-  const clip = matchTrackClip(track.title, track.artist)
   return <Dialog title="Tocando agora" className="player-dialog" close={close}>
     <header className="player-header">
       <button className="icon-button" onClick={close} aria-label="Minimizar player"><ChevronDown size={26} /></button>
@@ -60,12 +58,13 @@ export function PlayerDialog({ close, favoriteIds, notify, online, onOpenClip }:
         </li>)}
       </ol>}
     </> : <>
-      <Artwork track={track} className="player-cover" fallbackImage={online && clip ? clipImage(clip) : undefined} />
+      <Artwork track={track} className="player-cover" />
       <div className="player-info"><span className="track-copy"><strong>{track.title}</strong><span>{track.artist}</span></span>
         <button className={`icon-button ${favorite ? 'on' : ''}`} aria-pressed={favorite}
           aria-label={favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
           onClick={() => void toggleFavorite(track.id).catch(() => notify('Não foi possível atualizar o favorito.'))}><Heart size={23} fill={favorite ? 'currentColor' : 'none'} /></button>
       </div>
+      <p className="player-availability">{track.missingMedia ? 'Áudio indisponível' : 'Disponível offline'}</p>
       {track.credit && <Credit credit={track.credit} />}
       {state.error && <p role="alert" className="message">{state.error}</p>}
       {status === 'buffering' && <p role="status" className="muted buffering"><LoaderCircle size={16} /> Carregando áudio…</p>}
@@ -75,7 +74,6 @@ export function PlayerDialog({ close, favoriteIds, notify, online, onOpenClip }:
           aria-label="Posição da faixa" aria-valuetext={formatTime(position)} />
         <div><span>{formatTime(position)}</span><span>{formatTime(duration || undefined)}</span></div>
       </div>
-      {clip && online && <button className="button secondary player-clip-button" onClick={() => onOpenClip(clip)}><Film size={17} /> Ver clipe</button>}
       <div className="player-controls">
         <button className={`icon-button ${shuffled ? 'on' : ''}`} onClick={player.toggleShuffle} aria-pressed={shuffled} aria-label="Aleatório"><Shuffle size={20} /></button>
         <button className="icon-button" onClick={player.previous} aria-label="Faixa anterior"><SkipBack fill="currentColor" size={25} /></button>
@@ -85,6 +83,7 @@ export function PlayerDialog({ close, favoriteIds, notify, online, onOpenClip }:
           {repeat === 'one' ? <Repeat1 size={21} /> : <Repeat size={21} />}
         </button>
       </div>
+      <button className="button quiet player-more" onClick={() => more(track)}><MoreHorizontal size={22} /> Opções da faixa</button>
     </>}
   </Dialog>
 }

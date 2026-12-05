@@ -1,9 +1,10 @@
 import { BlobReader, BlobWriter, TextReader, TextWriter, ZipReader, ZipWriter, type Entry } from '@zip.js/zip.js'
-import { db, type Favorite, type PlayEvent, type Playlist, type PlaylistEntry, type Theme, type Track, withLibraryWrite } from '../storage/db'
+import { db, type Favorite, type MusicProfile, type PlayEvent, type Playlist, type PlaylistEntry, type Theme, type Track, withLibraryWrite } from '../storage/db'
 import { audioTypes } from '../storage/library'
 import { chooseMediaBackend, discardStagedMedia, getMedia, stageMedia } from '../storage/media'
 import { inspect } from '../../workers/inspect'
 import { readCommonsCredit } from '../providers/commons-credit'
+import { artistKey, isMusicStyle } from '../music'
 
 const maximumMedia = 128 * 1024 * 1024
 const maximumMetadata = 8 * 1024 * 1024
@@ -20,18 +21,20 @@ interface BackupData {
   favorites: Favorite[]
   history: PlayEvent[]
   theme: Theme
+  profile?: MusicProfile
 }
 type ZipFile = Extract<Entry, { directory: false }>
 type Progress = (status: string) => void
 
 export async function exportBackup(complete: boolean, progress: Progress, signal?: AbortSignal) {
-  const data = await db.transaction('r', [db.tracks, db.playlists, db.entries, db.favorites, db.history, db.preferences], async () => ({
+  const data = await db.transaction('r', [db.tracks, db.playlists, db.entries, db.favorites, db.history, db.preferences, db.profiles], async () => ({
     tracks: await db.tracks.toArray(),
     playlists: await db.playlists.toArray(),
     entries: await db.entries.toArray(),
     favorites: await db.favorites.toArray(),
     history: await db.history.toArray(),
     theme: (await db.preferences.get('theme'))?.value ?? 'system',
+    profile: await db.profiles.get('music'),
   }))
   if (complete && data.tracks.reduce((total, track) => total + track.bytes, 0) > maximumMedia) {
     throw new Error('O backup completo desta versão aceita até 128 MiB de áudio. Exporte os dados da biblioteca ou reduza o tamanho da coleção.')
@@ -106,6 +109,20 @@ function positive(value: unknown, maximum = Number.MAX_SAFE_INTEGER) {
   return value
 }
 
+function parseStyles(value: unknown) {
+  if (!Array.isArray(value) || value.length > 3 || !value.every(isMusicStyle)) throw new Error('Estilos musicais inválidos no backup.')
+  return [...new Set(value)]
+}
+
+function parseProfile(value: unknown): MusicProfile | undefined {
+  if (value === undefined) return
+  const item = jsonObject(value)
+  if (!Array.isArray(item.artists) || item.artists.length > maximumEntries) throw new Error('Artistas seguidos inválidos no backup.')
+  const artists = item.artists.map(name => text(name).trim())
+  if (artists.some(name => !artistKey(name))) throw new Error('Artistas seguidos inválidos no backup.')
+  return { id: 'music', styles: parseStyles(item.styles), artists: [...new Map(artists.map(name => [artistKey(name), name])).values()] }
+}
+
 function parseBackup(value: unknown): BackupData {
   const data = jsonObject(value)
   const tracks = list(data.tracks).map(track => {
@@ -118,6 +135,7 @@ function parseBackup(value: unknown): BackupData {
     return {
       id: id(track.id), title: text(track.title), artist: text(track.artist), album: text(track.album),
       isrc: track.isrc === undefined ? undefined : text(track.isrc),
+      styles: track.styles === undefined ? undefined : parseStyles(track.styles),
       duration: track.duration === undefined ? undefined : positive(track.duration),
       bitrate: track.bitrate === undefined ? undefined : positive(track.bitrate),
       media: track.media, extension, hash, mime: audioTypes[extension],
@@ -127,7 +145,11 @@ function parseBackup(value: unknown): BackupData {
   const playlists = list(data.playlists).map(item => ({ id: id(item.id), name: text(item.name), updatedAt: positive(item.updatedAt) }))
   const entries = list(data.entries).map(item => ({ trackId: id(item.trackId), playlistId: id(item.playlistId), order: positive(item.order) }))
   const favorites = list(data.favorites).map(item => ({ trackId: id(item.trackId), createdAt: positive(item.createdAt) }))
-  const history = list(data.history).map(item => ({ trackId: id(item.trackId), playedAt: positive(item.playedAt) }))
+  const history = list(data.history).map(item => {
+    const count = item.count === undefined ? undefined : positive(item.count)
+    if (count !== undefined && !Number.isSafeInteger(count)) throw new Error('Contagem de escutas inválida no backup.')
+    return { trackId: id(item.trackId), playedAt: positive(item.playedAt), count }
+  })
   const trackIds = new Set(tracks.map(track => track.id))
   const playlistIds = new Set(playlists.map(playlist => playlist.id))
   if (trackIds.size !== tracks.length || playlistIds.size !== playlists.length || new Set(tracks.map(track => track.hash)).size !== tracks.length) {
@@ -136,7 +158,7 @@ function parseBackup(value: unknown): BackupData {
   if ([...entries, ...favorites, ...history].some(item => !trackIds.has(item.trackId)) ||
       entries.some(item => !playlistIds.has(item.playlistId))) throw new Error('O backup contém referências inválidas.')
   if (data.theme !== 'dark' && data.theme !== 'light' && data.theme !== 'system') throw new Error('Tema inválido no backup.')
-  return { tracks, playlists, entries, favorites, history, theme: data.theme }
+  return { tracks, playlists, entries, favorites, history, theme: data.theme, profile: parseProfile(data.profile) }
 }
 
 async function readArchive(file: File) {
@@ -216,13 +238,15 @@ export async function restoreBackup(file: File, replace: boolean, progress: Prog
           const { media, ...metadata } = track
           remap.set(track.id, newId)
           if (!match) nextTracks.push({ ...metadata, id: newId, backend: media ? backend : 'indexeddb', missingMedia: !media })
-          else if ((!media || alreadyHasMedia) && !match.credit && track.credit) nextTracks.push({ ...match, credit: track.credit })
+          else if ((!media || alreadyHasMedia) && ((!match.credit && track.credit) || (!match.styles && track.styles))) {
+            nextTracks.push({ ...match, credit: match.credit ?? track.credit, styles: match.styles ?? track.styles })
+          }
           if (media) {
             const entry = files.get(`media/${track.id}.${track.extension}`)!
             const blob = await entry.getData(new BlobWriter(track.mime), { checkSignature: true, signal })
             if (blob.size !== track.bytes || (await inspect(blob, false, signal)).hash !== track.hash) throw new Error(`O áudio de “${track.title}” não passou pela verificação.`)
             if (!alreadyHasMedia) {
-              if (match) nextTracks.push({ ...match, backend, missingMedia: false, credit: match.credit ?? track.credit })
+              if (match) nextTracks.push({ ...match, backend, missingMedia: false, credit: match.credit ?? track.credit, styles: match.styles ?? track.styles })
               if (backend === 'opfs') {
                 await assertOwner()
                 stagedIds.push(newId)
@@ -239,7 +263,7 @@ export async function restoreBackup(file: File, replace: boolean, progress: Prog
           }
         }
         signal?.throwIfAborted()
-        await db.transaction('rw', [db.tracks, db.audio, db.artwork, db.playlists, db.entries, db.favorites, db.history, db.preferences, db.playback, db.journal, db.locks], async () => {
+        await db.transaction('rw', [db.tracks, db.audio, db.artwork, db.playlists, db.entries, db.favorites, db.history, db.preferences, db.profiles, db.playback, db.journal, db.locks], async () => {
           await assertOwner()
           if (replace) {
             for (const track of currentTracks) {
@@ -267,9 +291,15 @@ export async function restoreBackup(file: File, replace: boolean, progress: Prog
           for (const item of data.history) {
             const trackId = remap.get(item.trackId)!
             const old = await db.history.get(trackId)
-            if (!old || item.playedAt > old.playedAt) await db.history.put({ ...item, trackId })
+            await db.history.put({ trackId, playedAt: Math.max(old?.playedAt ?? 0, item.playedAt), count: Math.max(old?.count ?? 0, item.count ?? 0) })
           }
           if (replace || !(await db.preferences.get('theme'))) await db.preferences.put({ id: 'theme', value: data.theme })
+          if (data.profile) {
+            const previous = replace ? undefined : await db.profiles.get('music')
+            const styles = [...new Set([...(previous?.styles ?? []), ...data.profile.styles])]
+            const artists = [...new Map([...data.profile.artists, ...(previous?.artists ?? [])].map(name => [artistKey(name), name])).values()]
+            await db.profiles.put({ id: 'music', styles, artists })
+          }
           await db.journal.bulkDelete(stagedIds)
         })
       } catch (error) {

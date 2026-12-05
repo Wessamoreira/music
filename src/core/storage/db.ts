@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie'
 import type { CommonsCredit } from '../providers/commons-credit'
+import type { MusicStyle } from '../music'
 
 export interface Track {
   id: string
@@ -7,6 +8,7 @@ export interface Track {
   artist: string
   album: string
   isrc?: string
+  styles?: MusicStyle[]
   duration?: number
   bitrate?: number
   hash: string
@@ -22,7 +24,8 @@ export interface Track {
 export interface Playlist { id: string; name: string; updatedAt: number }
 export interface PlaylistEntry { playlistId: string; trackId: string; order: number }
 export interface Favorite { trackId: string; createdAt: number }
-export interface PlayEvent { trackId: string; playedAt: number }
+export interface PlayEvent { trackId: string; playedAt: number; count?: number }
+export interface MusicProfile { id: 'music'; styles: MusicStyle[]; artists: string[] }
 export type Theme = 'system' | 'dark' | 'light'
 export type Repeat = 'off' | 'all' | 'one'
 
@@ -45,6 +48,7 @@ class LibraryDatabase extends Dexie {
   entries!: Table<PlaylistEntry, [string, string]>
   history!: Table<PlayEvent, string>
   preferences!: Table<{ id: 'theme'; value: Theme }, string>
+  profiles!: Table<MusicProfile, string>
   playback!: Table<PlaybackSnapshot, string>
   journal!: Table<{ id: string; phase: 'write' | 'remove'; createdAt: number }, string>
   locks!: Table<{ id: string; owner: string; expires: number }, string>
@@ -58,6 +62,7 @@ class LibraryDatabase extends Dexie {
       history: 'trackId,playedAt', preferences: 'id', playback: 'id',
       journal: 'id', locks: 'id',
     })
+    this.version(2).stores({ profiles: 'id' })
   }
 }
 

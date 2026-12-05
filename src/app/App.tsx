@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router'
-import { Film, Heart, House, LibraryBig, ListEnd, ListMusic, Pencil, Plus, Search, Settings2, Trash2, Upload, WifiOff } from 'lucide-react'
+import { Film, Heart, House, LibraryBig, ListEnd, ListMusic, ListStart, Pencil, Plus, Search, Settings2, Tag, Trash2, Upload, WifiOff } from 'lucide-react'
 import { db, type Playlist } from '../core/storage/db'
 import { audioTypes, formatError, importTrack, removeTrack, toggleFavorite } from '../core/storage/library'
-import type { YouTubeClip } from '../core/providers/youtube'
+import { matchTrackClip, type YouTubeClip } from '../core/providers/youtube'
+import type { MusicStyle } from '../core/music'
 import { addToPlaylist, changePlaylistOrder, createPlaylist, deletePlaylist, renamePlaylist } from '../core/storage/playlists'
 import { repairJournal } from '../core/storage/media'
 import { player, type Playable } from '../core/audio/player'
 import { Artwork, Brand, Credit, Dialog } from '../design/components'
 import { ClipDialog, ClipsPage } from '../features/clips'
 import { SearchPage } from '../features/search'
-import { Home, LibraryPage, PlaylistPage } from '../features/library'
+import { Home } from '../features/home'
+import { LibraryPage, PlaylistPage } from '../features/library'
+import { StyleChoices } from '../features/music-profile'
 import { MiniPlayer, PlayerDialog } from '../features/now-playing'
 import { Settings, useInstallation } from '../features/settings'
 import { useLibrary, useOnline } from './hooks'
@@ -39,26 +42,27 @@ export function App() {
   const [trackMenu, setTrackMenu] = useState<{ track: Playable; playlist?: string }>()
   const [trackDelete, setTrackDelete] = useState<Playable>()
   const [playlistMenu, setPlaylistMenu] = useState<Playlist>()
-  const [playlistForm, setPlaylistForm] = useState<{ playlist?: Playlist }>()
+  const [playlistForm, setPlaylistForm] = useState<{ playlist?: Playlist; trackId?: string }>()
   const [playlistDelete, setPlaylistDelete] = useState<Playlist>()
   const [playlistTarget, setPlaylistTarget] = useState('')
   const [playlistName, setPlaylistName] = useState('')
   const [saving, setSaving] = useState(false)
-  const [restoreId, setRestoreId] = useState<string>()
+  const [trackStyles, setTrackStyles] = useState<MusicStyle[]>()
   const importInput = useRef<HTMLInputElement>(null)
   const importJob = useRef<AbortController>(undefined)
   const noticeTimer = useRef<number>(undefined)
   const main = useRef<HTMLElement>(null)
-  const previousRoute = useRef(location.pathname)
+  const detailParams = new URLSearchParams(location.search)
+  const contentRoute = location.pathname + (detailParams.get('artista') ?? detailParams.get('album') ?? '')
+  const previousRoute = useRef(contentRoute)
   const { needRefresh: [needsUpdate], updateServiceWorker } = useRegisterSW()
   const tracks = data.tracks
   const favorites = new Set(data.favorites.map(item => item.trackId))
+  const menuClip = trackMenu && online ? matchTrackClip(trackMenu.track.title, trackMenu.track.artist) : undefined
 
   useEffect(() => {
     void repairJournal().catch(() => {})
-    void player.restore().then(() => {
-      setRestoreId(player.getState().current?.id)
-    }).catch(() => {})
+    void player.restore().catch(() => {})
     return () => {
       importJob.current?.abort()
       window.clearTimeout(noticeTimer.current)
@@ -76,11 +80,11 @@ export function App() {
   }, [data.theme])
 
   useEffect(() => {
-    if (previousRoute.current === location.pathname) return
-    previousRoute.current = location.pathname
+    if (previousRoute.current === contentRoute) return
+    previousRoute.current = contentRoute
     window.scrollTo(0, 0)
     main.current?.focus({ preventScroll: true })
-  }, [location.pathname])
+  }, [contentRoute])
 
   useEffect(() => {
     if (status !== 'ready' || !current) return
@@ -142,7 +146,8 @@ export function App() {
 
   function more(track: Playable, playlist?: string) {
     setPlaylistTarget('')
-    setTrackMenu({ track, playlist })
+    setTrackStyles(undefined)
+    setTrackMenu({ track: tracks.find(item => item.id === track.id) ?? track, playlist })
   }
 
   function editPlaylist(playlist?: Playlist) {
@@ -168,7 +173,11 @@ export function App() {
     event.preventDefault()
     void action(async () => {
       if (playlistForm?.playlist) await renamePlaylist(playlistForm.playlist.id, playlistName)
-      else navigate('/playlist/' + await createPlaylist(playlistName))
+      else {
+        const id = await createPlaylist(playlistName, playlistForm?.trackId)
+        if (playlistForm?.trackId) notify('Faixa adicionada à nova playlist.')
+        else navigate('/playlist/' + id)
+      }
       setPlaylistForm(undefined)
     })
   }
@@ -182,7 +191,7 @@ export function App() {
   }
 
   const props = {
-    data, current, recentLocal: tracks.find(track => track.id === restoreId), onImport, more, editPlaylist,
+    data, current, onImport, more, editPlaylist,
     playlistActions: setPlaylistMenu,
   }
   const mobileNav = navItems.filter(item => item.to !== '/clipes')
@@ -211,7 +220,7 @@ export function App() {
       {status === 'ready' && <Routes>
         <Route path="/" element={<Home {...props} />} />
         <Route path="/buscar" element={<SearchPage tracks={tracks} current={current?.id} more={more} online={online} onOpenClip={item => setClip({ item })} onImport={onImport} />} />
-        <Route path="/biblioteca" element={<LibraryPage {...props} />} />
+        <Route path="/biblioteca" element={<LibraryPage {...props} online={online} onOpenClip={item => setClip({ item })} />} />
         <Route path="/playlist/:id" element={<PlaylistPage {...props} />} />
         <Route path="/clipes" element={<ClipsPage online={online} onOpen={item => setClip({ item })} />} />
         <Route path="/descobrir" element={<Navigate to="/clipes" replace />} />
@@ -229,8 +238,8 @@ export function App() {
       event.currentTarget.value = ''
       void importFiles(files)
     }} />
-    {opening && current && !clip && <PlayerDialog close={() => setOpening(false)} favoriteIds={favorites} notify={notify} online={online}
-      onOpenClip={item => setClip({ item, startInVideo: true })} />}
+    {opening && current && !clip && !trackMenu && !trackDelete && !playlistForm &&
+      <PlayerDialog close={() => setOpening(false)} favoriteIds={favorites} notify={notify} more={more} />}
     {clip && <ClipDialog key={clip.item.id} clip={clip.item} online={online} startInVideo={clip.startInVideo} close={() => setClip(undefined)} />}
     {importReport && <Dialog title="Importação de áudio" close={() => { if (!busyImport) setImportReport(undefined) }}>
       <h2>{busyImport ? 'Importando áudio' : 'Importação de áudio'}</h2>
@@ -251,7 +260,17 @@ export function App() {
       {trackMenu.track.credit && <Credit credit={trackMenu.track.credit} />}
       <div className="menu-actions">
         <button onClick={() => void action(async () => { await toggleFavorite(trackMenu.track.id); setTrackMenu(undefined) })}><Heart size={20} /> {favorites.has(trackMenu.track.id) ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}</button>
-        <button onClick={() => { player.addToQueue(trackMenu.track); setTrackMenu(undefined); notify('Faixa disponível na fila.') }}><ListEnd size={20} /> Adicionar à fila</button>
+        {!trackMenu.track.missingMedia && trackMenu.track.id !== current?.id && <>
+          <button onClick={() => { player.addToQueue(trackMenu.track, true); setTrackMenu(undefined); notify('Faixa disponível na fila.') }}><ListStart size={20} /> Tocar a seguir</button>
+          <button onClick={() => { player.addToQueue(trackMenu.track); setTrackMenu(undefined); notify('Faixa disponível na fila.') }}><ListEnd size={20} /> Adicionar à fila</button>
+        </>}
+        {menuClip && <button onClick={() => {
+          setTrackMenu(undefined)
+          setClip({ item: menuClip, startInVideo: opening })
+        }}><Film size={20} /> Ver clipe</button>}
+        <button aria-expanded={!!trackStyles} onClick={() => setTrackStyles(trackStyles ? undefined : trackMenu.track.styles ?? [])}>
+          <Tag size={19} /> Editar estilos
+        </button>
         {trackMenu.playlist && <>
           <button onClick={() => void action(() => changePlaylistOrder(trackMenu.playlist!, trackMenu.track.id, -1))}><ListMusic size={20} /> Mover para cima na playlist</button>
           <button onClick={() => void action(() => changePlaylistOrder(trackMenu.playlist!, trackMenu.track.id, 1))}><ListMusic size={20} /> Mover para baixo na playlist</button>
@@ -259,12 +278,24 @@ export function App() {
         </>}
         <button className="danger-text" onClick={() => { setTrackDelete(trackMenu.track); setTrackMenu(undefined) }}><Trash2 size={19} /> Excluir da biblioteca</button>
       </div>
+      {trackStyles && <div className="track-style-editor">
+        <StyleChoices value={trackStyles} change={setTrackStyles} />
+        <button className="button secondary" disabled={saving} onClick={() => void action(async () => {
+          if (!(await db.tracks.update(trackMenu.track.id, { styles: trackStyles }))) throw new Error('A faixa não está disponível.')
+          setTrackMenu(undefined)
+        }, 'Estilos da faixa atualizados.')}>Salvar estilos da faixa</button>
+      </div>}
       {!!data.playlists.length && <form className="playlist-picker" onSubmit={event => {
         event.preventDefault()
         void action(async () => { await addToPlaylist(playlistTarget, trackMenu.track.id); setTrackMenu(undefined) }, 'Faixa na playlist.')
       }}><label>Adicionar à playlist<select value={playlistTarget} onChange={event => setPlaylistTarget(event.target.value)} required>
         <option value="" disabled>Escolher playlist</option>{data.playlists.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
       </select></label><button className="button secondary" disabled={!playlistTarget || saving}>Adicionar</button></form>}
+      <button className="button secondary" onClick={() => {
+        setPlaylistForm({ trackId: trackMenu.track.id })
+        setPlaylistName('')
+        setTrackMenu(undefined)
+      }}><Plus size={17} /> Nova playlist</button>
       <button className="button quiet" onClick={() => setTrackMenu(undefined)}>Fechar</button>
     </Dialog>}
     {trackDelete && <Dialog title="Excluir faixa" close={() => { if (!saving) setTrackDelete(undefined) }}>

@@ -36,6 +36,7 @@ scope.onmessage = async (event: MessageEvent<{ blob: Blob; metadata: boolean }>)
       result.artist = tags.common.artist
       result.album = tags.common.album
       result.isrc = tags.common.isrcs?.[0]
+      result.genres = tags.common.genres
       result.duration = tags.format.duration
       result.bitrate = tags.format.bitrate
       const picture = tags.common.picture?.[0]

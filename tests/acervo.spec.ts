@@ -1,13 +1,21 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 
-function wave(name: string, frequency: number, artist?: string) {
+function wave(name: string, frequency: number, { artist, genre, seconds = 20 }: { artist?: string; genre?: string; seconds?: number } = {}) {
   const sampleRate = 8_000
-  const samples = 20 * sampleRate
-  const artistTag = Buffer.from((artist ?? '') + '\0')
-  const infoBytes = 12 + artistTag.length + artistTag.length % 2
+  const samples = seconds * sampleRate
+  const tags = Object.entries({ IART: artist, IGNR: genre }).flatMap(([id, value]) => {
+    if (!value) return []
+    const contents = Buffer.from(value + '\0')
+    const tag = Buffer.alloc(8 + contents.length + contents.length % 2)
+    tag.write(id, 0)
+    tag.writeUInt32LE(contents.length, 4)
+    contents.copy(tag, 8)
+    return [tag]
+  })
+  const infoBytes = 4 + tags.reduce((total, tag) => total + tag.length, 0)
   const audioEnd = 44 + samples * 2
-  const buffer = Buffer.alloc(audioEnd + (artist ? 8 + infoBytes : 0))
+  const buffer = Buffer.alloc(audioEnd + (tags.length ? 8 + infoBytes : 0))
   buffer.write('RIFF', 0)
   buffer.writeUInt32LE(buffer.byteLength - 8, 4)
   buffer.write('WAVEfmt ', 8)
@@ -23,12 +31,11 @@ function wave(name: string, frequency: number, artist?: string) {
   for (let index = 0; index < samples; index++) {
     buffer.writeInt16LE(Math.round(500 * Math.sin(2 * Math.PI * frequency * index / sampleRate)), 44 + index * 2)
   }
-  if (artist) {
+  if (tags.length) {
     buffer.write('LIST', audioEnd)
     buffer.writeUInt32LE(infoBytes, audioEnd + 4)
-    buffer.write('INFOIART', audioEnd + 8)
-    buffer.writeUInt32LE(artistTag.length, audioEnd + 16)
-    artistTag.copy(buffer, audioEnd + 20)
+    buffer.write('INFO', audioEnd + 8)
+    Buffer.concat(tags).copy(buffer, audioEnd + 12)
   }
   return { name: name + '.wav', mimeType: 'audio/wav', buffer }
 }
@@ -90,6 +97,9 @@ test('preserva áudio e playlist em uma restauração ZIP de outro perfil', asyn
   await page.getByRole('button', { name: 'Adicionar', exact: true }).click()
   await expect(page.getByText('Faixa na playlist.')).toBeVisible()
   await navigate(page, 'Ajustes')
+  await page.getByRole('group', { name: 'Estilos favoritos' }).getByRole('button', { name: 'Modão' }).click()
+  await page.getByRole('button', { name: 'Salvar estilos', exact: true }).click()
+  await expect(page.getByText('Estilos atualizados.')).toBeVisible()
   await page.getByRole('button', { name: 'Exportar backup' }).click()
   await page.getByRole('button', { name: 'Completo com áudio' }).click()
   const downloadEvent = page.waitForEvent('download')
@@ -109,6 +119,7 @@ test('preserva áudio e playlist em uma restauração ZIP de outro perfil', asyn
     await expect(preview.getByText(/1 faixa\(s\), 1 playlist\(s\) e 1 arquivo/)).toBeVisible()
     await preview.getByRole('button', { name: 'Restaurar e mesclar' }).click()
     await expect(device.getByText('Biblioteca restaurada com sucesso.')).toBeVisible()
+    await expect(device.getByRole('group', { name: 'Estilos favoritos' }).getByRole('button', { name: 'Modão' })).toHaveAttribute('aria-pressed', 'true')
     await device.locator('input[accept*=".zip"]').setInputFiles(file)
     await preview.getByRole('button', { name: 'Restaurar e mesclar' }).click()
     await expect(preview).not.toBeVisible()
@@ -181,18 +192,69 @@ test('valida links do YouTube e volta ao player local em pausa', async ({ page }
   await expect(page.getByRole('dialog', { name: 'Vidinha de Balada' })).toBeVisible()
   await page.getByRole('button', { name: 'Fechar clipe' }).click()
 
-  await importFiles(page, [wave('Vidinha de Balada', 290, 'Henrique e Juliano')], 1)
+  await importFiles(page, [wave('Vidinha de Balada', 290, { artist: 'Henrique e Juliano' })], 1)
   await page.getByRole('button', { name: 'Reproduzir Vidinha de Balada', exact: true }).click()
   const audio = page.locator('audio')
   await expect.poll(() => audio.evaluate(element => (element as HTMLAudioElement).currentTime)).toBeGreaterThan(.1)
   await page.getByRole('button', { name: 'Abrir Tocando agora' }).click()
   const player = page.getByRole('dialog', { name: 'Tocando agora' })
-  await expect(player.locator('.player-cover img')).toHaveAttribute('src', /i\.ytimg\.com\/vi\/PnAMEe0GGG8\//)
-  await player.getByRole('button', { name: 'Ver clipe' }).click()
+  await expect(player.getByText('Disponível offline')).toBeVisible()
+  await player.getByRole('button', { name: 'Opções da faixa' }).click()
+  await page.getByRole('dialog', { name: 'Opções da faixa' }).getByRole('button', { name: 'Ver clipe' }).click()
   const video = page.getByRole('dialog', { name: 'Vidinha de Balada' })
   await expect(video.locator('iframe')).toBeVisible()
   await expect.poll(() => audio.evaluate(element => (element as HTMLAudioElement).paused)).toBe(true)
   await video.getByRole('button', { name: 'Capa' }).click()
   await expect(player.getByRole('button', { name: 'Reproduzir', exact: true })).toBeVisible()
   await expect(page.locator('iframe')).toHaveCount(0)
+})
+
+test('personaliza o Início e conta escutas reais mantendo a faixa ao trocar de estilo', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Início', exact: true })).toBeVisible()
+  const preferences = page.getByRole('group', { name: 'Estilos favoritos' })
+  await preferences.getByRole('button', { name: 'Sertanejo' }).click()
+  await page.getByRole('group', { name: 'Artistas para seguir' }).getByRole('button', { name: 'Henrique & Juliano' }).click()
+  await page.getByRole('button', { name: 'Salvar preferências' }).click()
+  await expect(page.getByRole('heading', { name: 'Artistas que você segue' })).toBeVisible()
+
+  await importFiles(page, [
+    wave('Amanhecer', 340, { artist: 'Henrique e Juliano', genre: 'Sertanejo', seconds: 4 }),
+    wave('Batida', 390, { artist: 'Artista de teste', genre: 'Funk carioca' }),
+  ], 2)
+  await navigate(page, 'Início')
+  const filters = page.getByRole('group', { name: 'Filtrar sugestões' })
+  const featured = page.getByRole('region', { name: 'Faixa em destaque' })
+  await expect(featured.getByRole('heading', { name: 'Amanhecer' })).toBeVisible()
+  await filters.getByRole('button', { name: 'Funk' }).click()
+  await featured.getByRole('button', { name: 'Tocar Batida' }).click()
+  const audio = page.locator('audio')
+  await expect.poll(() => audio.evaluate(element => element.currentTime)).toBeGreaterThan(.15)
+  await audio.evaluate(element => { element.currentTime = 17 })
+  await expect.poll(() => audio.evaluate(element => element.currentTime)).toBeGreaterThan(17.05)
+  await expect(page.getByRole('heading', { name: 'Suas mais ouvidas' })).toHaveCount(0)
+
+  await filters.getByRole('button', { name: 'Sertanejo' }).click()
+  await expect(page.getByRole('complementary', { name: 'Mini-player' }).getByText('Batida')).toBeVisible()
+  await featured.getByRole('button', { name: 'Tocar Amanhecer' }).click()
+  await expect(page.getByRole('heading', { name: 'Suas mais ouvidas' })).toBeVisible({ timeout: 7_000 })
+  await expect(page.getByText('Batida', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Abrir Tocando agora' }).click()
+  await page.getByRole('dialog', { name: 'Tocando agora' }).getByRole('button', { name: 'Opções da faixa' }).click()
+  await page.getByRole('button', { name: 'Nova playlist' }).click()
+  await page.getByLabel('Nome da playlist').fill('Meu sertanejo')
+  await page.getByRole('button', { name: 'Salvar playlist' }).click()
+  await expect(page.getByRole('dialog', { name: 'Tocando agora' })).toBeVisible()
+  await page.getByRole('button', { name: 'Minimizar player' }).click()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Suas mais ouvidas' })).toBeVisible()
+  await navigate(page, 'Buscar')
+  await page.getByRole('searchbox').fill('enriqeu julaino')
+  await page.getByRole('link', { name: /Henrique e Juliano/ }).click()
+  await expect(page.getByRole('heading', { name: 'Henrique e Juliano', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Seguindo', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'Reproduzir Amanhecer' })).toBeVisible()
+  await page.setViewportSize({ width: 320, height: 720 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })

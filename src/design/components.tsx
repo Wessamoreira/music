@@ -12,7 +12,7 @@ export function Brand() {
   </span>
 }
 
-export function Artwork({ track, className = '', fallbackImage }: { track?: Playable; className?: string; fallbackImage?: string }) {
+export function Artwork({ track, className = '' }: { track?: Playable; className?: string }) {
   const [local, setLocal] = useState<{ id: string; url: string }>()
   const [failed, setFailed] = useState<string>()
   const localId = track?.id
@@ -32,7 +32,7 @@ export function Artwork({ track, className = '', fallbackImage }: { track?: Play
       if (previous) URL.revokeObjectURL(previous)
     }
   }, [localId])
-  const src = (local?.id === localId ? local?.url : undefined) ?? fallbackImage
+  const src = local?.id === localId ? local?.url : undefined
   return <span className={`artwork ${className}`} aria-hidden="true">
     {src && failed !== src ? <img src={src} alt="" onError={() => setFailed(src)} loading="lazy" referrerPolicy="no-referrer" /> : <Music2 strokeWidth={1.55} />}
   </span>
@@ -67,9 +67,10 @@ export function TrackList({ tracks, active, onPlay, onMore }: {
   return <ul className="track-list">
     {tracks.map(track => (
       <li className={`track-row ${active === track.id ? 'is-current' : ''}`} key={track.id}>
-        <button className="track-main" type="button" onClick={() => onPlay(track)} aria-label={`Reproduzir ${track.title}`}>
+        <button className="track-main" type="button" disabled={track.missingMedia} onClick={() => onPlay(track)}
+          aria-label={track.missingMedia ? `${track.title}, áudio indisponível` : `Reproduzir ${track.title}`}>
           <Artwork track={track} />
-          <span className="track-copy"><strong>{track.title}</strong><span>{track.artist}</span></span>
+          <span className="track-copy"><strong>{track.title}</strong><span>{track.missingMedia ? 'Áudio indisponível' : track.artist}</span></span>
           {active === track.id && <AudioLines size={17} className="track-playing-icon" aria-label="Faixa atual" />}
         </button>
         <span className="track-duration">{formatTime(track.duration)}</span>

@@ -4,6 +4,7 @@ export interface Inspection {
   artist?: string
   album?: string
   isrc?: string
+  genres?: string[]
   duration?: number
   bitrate?: number
   artwork?: Blob

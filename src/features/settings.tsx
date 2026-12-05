@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Archive, Download, HardDrive, Share2, ShieldCheck, Sun, Upload } from 'lucide-react'
+import { Archive, Download, HardDrive, Music2, Share2, ShieldCheck, Sun, Upload } from 'lucide-react'
 import type { LibraryData } from '../app/hooks'
 import { player } from '../core/audio/player'
 import { db, type Theme } from '../core/storage/db'
 import { formatError } from '../core/storage/library'
 import { Dialog, formatBytes } from '../design/components'
+import { MusicPreferences } from './music-profile'
 
 interface InstallEvent extends Event {
   prompt(): Promise<unknown>
@@ -50,6 +51,9 @@ export function Settings({ data, installation, busy, onBusy, notify, needsUpdate
   const [persistent, setPersistent] = useState<boolean>()
   const [installHelp, setInstallHelp] = useState(false)
   const [backupDialog, setBackupDialog] = useState(false)
+  const [confirmHistory, setConfirmHistory] = useState(false)
+  const [clearingHistory, setClearingHistory] = useState(false)
+  const [historyError, setHistoryError] = useState('')
   const [preview, setPreview] = useState<{ file: File; tracks: number; playlists: number; audio: number; audioBytes: number }>()
   const [progress, setProgress] = useState('')
   const [error, setError] = useState('')
@@ -141,6 +145,11 @@ export function Settings({ data, installation, busy, onBusy, notify, needsUpdate
       }}><option value="system">Do sistema</option><option value="dark">Escuro</option><option value="light">Claro</option></select></label>
     </section>
     <section className="settings-group">
+      <h2><Music2 size={22} /> Preferências musicais</h2>
+      <MusicPreferences key={data.profile?.styles.join(',') ?? ''} initial={data.profile?.styles ?? []} saved={() => notify('Estilos atualizados.')} />
+      {data.history.length > 0 && <button className="button quiet" onClick={() => { setConfirmHistory(true); setHistoryError('') }}>Limpar histórico de escuta</button>}
+    </section>
+    <section className="settings-group">
       <h2><HardDrive size={22} /> Armazenamento</h2>
       <div className="setting-row"><span>Áudio catalogado</span><strong>{formatBytes(bytes)}</strong></div>
       {quota?.quota && typeof quota.usage === 'number' ? <>
@@ -184,6 +193,21 @@ export function Settings({ data, installation, busy, onBusy, notify, needsUpdate
       <p>Sua biblioteca e seu histórico ficam no dispositivo. As capas dos clipes vêm do YouTube. O player do YouTube é carregado quando você abre o vídeo.</p>
       <p className="muted">Acervo 0.1.0</p>
     </section>
+    {confirmHistory && <Dialog title="Limpar histórico de escuta" close={() => { if (!clearingHistory) setConfirmHistory(false) }}>
+      <h2>Limpar histórico?</h2>
+      <p>As músicas recentes e o ranking de escutas vão recomeçar neste aparelho.</p>
+      {historyError && <p className="message" role="alert">{historyError}</p>}
+      <div className="inline-actions">
+        <button className="button danger" disabled={clearingHistory} onClick={() => {
+          setClearingHistory(true)
+          void db.history.clear().then(() => {
+            setConfirmHistory(false)
+            notify('Histórico limpo.')
+          }).catch(() => setHistoryError('Não foi possível limpar o histórico.')).finally(() => setClearingHistory(false))
+        }}>Limpar histórico</button>
+        <button className="button quiet" disabled={clearingHistory} onClick={() => setConfirmHistory(false)}>Cancelar</button>
+      </div>
+    </Dialog>}
     {installHelp && <Dialog title="Instalar aplicativo" close={() => setInstallHelp(false)}>
       <h2>Instalar aplicativo</h2>
       <p>No Safari do iPhone, abra Compartilhar e escolha “Adicionar à Tela de Início”. Ative “Abrir como App da Web” quando aparecer.</p>

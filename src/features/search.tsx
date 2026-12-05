@@ -2,9 +2,10 @@ import { useMemo, useState } from 'react'
 import { Disc3, Search as SearchIcon, Upload, UserRound, X } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { player, type Playable } from '../core/audio/player'
-import { findClips, type YouTubeClip } from '../core/providers/youtube'
+import { artistKey, artistUrl } from '../core/music'
+import { findClips, youtubeClips, type YouTubeClip } from '../core/providers/youtube'
 import { matchScore, searchWords } from '../core/search'
-import { Empty, TrackList } from '../design/components'
+import { Artwork, Empty, TrackList } from '../design/components'
 import { ClipGrid } from './clips'
 
 const filters = [
@@ -32,6 +33,17 @@ export function SearchPage({ tracks, current, more, online, onOpenClip, onImport
   const localIndex = useMemo(() => tracks.map(track => ({
     track, words: searchWords(`${track.title} ${track.artist} ${track.album}`),
   })), [tracks])
+  const artists = useMemo(() => {
+    const names = new Map<string, { name: string; cover?: Playable }>()
+    for (const track of tracks) {
+      const key = artistKey(track.artist)
+      if (!names.has(key) && track.artist !== 'Artista desconhecido') names.set(key, { name: track.artist, cover: track })
+    }
+    if (online) for (const clip of youtubeClips) {
+      if (clip.artist && !names.has(artistKey(clip.artist))) names.set(artistKey(clip.artist), { name: clip.artist })
+    }
+    return [...names.values()]
+  }, [tracks, online])
   const matched = useMemo(() => {
     if (!queryWords.length) return []
     const ranked = (typos: boolean) => localIndex.map(item => ({ ...item, score: matchScore(queryWords, item.words, typos) }))
@@ -41,20 +53,22 @@ export function SearchPage({ tracks, current, more, online, onOpenClip, onImport
   }, [localIndex, queryWords])
 
   const clips = online && (category === 'all' || category === 'clips') ? findClips(queryWords) : []
+  const artistResults = category === 'all' || category === 'artists' ? artists.map(item => ({
+    ...item, score: matchScore(queryWords, searchWords(item.name), true),
+  })).filter(item => item.score > 0).sort((a, b) => b.score - a.score).slice(0, category === 'all' ? 1 : undefined) : []
   const showTracks = category === 'all' || category === 'tracks'
   const groups = new Map<string, { title: string; detail?: string; tracks: Playable[] }>()
-  if (category === 'artists' || category === 'albums') {
+  if (category === 'albums') {
     for (const track of matched) {
-      const album = category === 'albums' ? track.album : ''
-      if (category === 'albums' && !album) continue
-      const key = album ? `${album}\0${track.artist}` : track.artist
+      if (!track.album) continue
+      const key = `${track.album}\0${track.artist}`
       const existing = groups.get(key)
       if (existing) existing.tracks.push(track)
-      else groups.set(key, { title: album || track.artist, detail: album ? track.artist : undefined, tracks: [track] })
+      else groups.set(key, { title: track.album, detail: track.artist, tracks: [track] })
     }
   }
   const activeGroup = group ? groups.get(group) : undefined
-  const hasResults = (showTracks && matched.length > 0) || clips.length > 0 || groups.size > 0
+  const hasResults = (showTracks && matched.length > 0) || clips.length > 0 || groups.size > 0 || artistResults.length > 0
 
   function change(value: string) {
     setTerm(value)
@@ -73,7 +87,7 @@ export function SearchPage({ tracks, current, more, online, onOpenClip, onImport
     </form>
 
     {!queryWords.length ? <Empty title="O que você quer ouvir?" icon={<SearchIcon size={28} />}>
-      <p>Busque na sua biblioteca{online ? ' ou na seleção de clipes do YouTube' : ''}.</p>
+      <p>Busque por música, artista ou álbum.</p>
       {online && <Link className="button secondary" to="/clipes">Explorar clipes</Link>}
     </Empty> : <>
       <div className="filter-bar search-filters" role="group" aria-label="Filtrar resultados">
@@ -81,6 +95,14 @@ export function SearchPage({ tracks, current, more, online, onOpenClip, onImport
           type="button" key={filter.id} aria-pressed={category === filter.id} onClick={() => { setCategory(filter.id); setGroup(undefined) }}>{filter.label}</button>)}
       </div>
 
+      {artistResults.length > 0 && <section className="section">
+        <h2>{category === 'all' ? 'Artista em destaque' : 'Artistas'}</h2>
+        <div className="playlist-grid">{artistResults.map(artist => <Link className="playlist-link artist-result"
+          key={artist.name} to={artistUrl(artist.name)}>
+          {artist.cover ? <Artwork track={artist.cover} /> : <span className="artist-placeholder" aria-hidden="true"><UserRound size={22} /></span>}
+          <span><strong>{artist.name}</strong><small>{artist.cover ? 'Na biblioteca' : 'Clipes disponíveis'}</small></span>
+        </Link>)}</div>
+      </section>}
       {showTracks && matched.length > 0 && <section className="section">
         <h2>Na biblioteca</h2>
         <TrackList tracks={matched} active={current} onPlay={track => player.start(track, matched)} onMore={more} />
@@ -90,10 +112,10 @@ export function SearchPage({ tracks, current, more, online, onOpenClip, onImport
         <ClipGrid clips={clips} onOpen={onOpenClip} />
       </section>}
       {groups.size > 0 && <section className="section">
-        <h2>{category === 'artists' ? 'Artistas da biblioteca' : 'Álbuns da biblioteca'}</h2>
+        <h2>Álbuns da biblioteca</h2>
         <div className="playlist-grid">{[...groups].map(([key, item]) => <button className="playlist-link" type="button" key={key}
           onClick={() => setGroup(group === key ? undefined : key)} aria-expanded={group === key}>
-          {item.detail ? <Disc3 size={22} /> : <UserRound size={22} />}
+          <Disc3 size={22} />
           <span><strong>{item.title}</strong><small>{item.detail ?? `${item.tracks.length} faixa(s)`}</small></span>
         </button>)}</div>
         {activeGroup && <section className="section">

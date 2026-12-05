@@ -2,6 +2,8 @@
 
 Versão para aprovação, 3 de dezembro de 2026. Complementa o [plano mestre](./PLANO-MESTRE.md) com decisões de design, arquitetura revisada e aceite por fase. A implementação começa após autorização explícita.
 
+A revisão de 4 de dezembro detalha [Início personalizado, discografias e experiência de áudio](#início-personalizado-discografias-e-experiência-de-áudio).
+
 ## Produto e escopo
 
 Uma biblioteca de música pessoal para importar arquivos próprios ou autorizados, organizar a coleção e ouvir no celular mesmo em modo avião. A PWA será estática, instalável a partir do navegador, com interface em português brasileiro e publicação em uma origem HTTPS estável no Netlify. Toda a biblioteca fica no dispositivo. A transferência entre dispositivos acontece por exportação e restauração de arquivo, sem conta, servidor, analytics ou sincronização externa.
@@ -139,6 +141,83 @@ O repositório público usa licença MIT e documenta suporte ao Codex. O script 
 ## Decisões para aprovação
 
 Validar a direção Apple HIG, os dois temas, o rosa provisório e o escopo da primeira versão. O nome, o ícone final, os modelos e versões mínimas de iPhone e Android, o limite seguro de backup e a origem de produção ficam pendentes. Compatibilidade, desempenho e áudio em tela bloqueada dependem da execução da matriz em aparelhos reais.
+
+## Início personalizado, discografias e experiência de áudio
+
+O Acervo deve abrir com música para escolher, começar a tocar em um toque quando a faixa estiver disponível e manter o áudio enquanto a pessoa navega. O acabamento segue os princípios de espaçamento, hierarquia e acessibilidade das Apple Human Interface Guidelines. A reprodução usa ações familiares de apps de música, como mini-player, fila, favoritos, playlists e acesso offline, com a identidade visual do Acervo. [Apple HIG sobre layout](https://developer.apple.com/design/human-interface-guidelines/layout), [referência de reprodução do Spotify](https://support.spotify.com/br-pt/article/now-playing/).
+
+### O que o projeto já tem
+
+O Acervo já importa áudio e capas embutidas, toca arquivos offline e tem mini-player, busca aproximada, favoritos, playlists, fila e backup. A busca conecta a biblioteca a uma seleção pequena de clipes. O histórico registra a escuta mais recente de cada faixa. Para mostrar **Suas mais ouvidas**, será necessário passar a contar reproduções qualificadas a partir da atualização. O gênero também precisa ser incorporado à leitura dos metadados de áudio. [Implementação e testes atuais](./README.md).
+
+### Telas e direção visual
+
+| Tela | Como fica no celular |
+|---|---|
+| Início | Título amplo, seletor **Para você · Sertanejo · Modão · Funk**, uma capa em destaque com ação contextual e uma sequência curta de sugestões. **Continuar ouvindo** e **Suas mais ouvidas** entram conforme houver atividade. **Artistas que você segue** leva à discografia em um toque. |
+| Buscar | Campo fixo no topo da tela e filtros **Músicas · Artistas · Álbuns**. Ao digitar `enriqeu julaino`, o resultado principal leva à página de Henrique & Juliano. As músicas disponíveis para tocar têm ação direta e menu `⋯`. |
+| Artista | Imagem autorizada, nome, botão **Seguir** e, quando houver áudio disponível, **Tocar**. Abaixo vêm **Músicas**, **Álbuns**, **Singles e EPs** e **Participações**, com o lançamento mais recente em destaque quando a data for conhecida. Cada lista carrega as páginas restantes sob demanda. |
+| Tocando agora | Capa quadrada grande, título, artista, favorito e progresso. Controles principais na parte inferior. O menu agrupa **Adicionar à playlist**, **Tocar a seguir** e **Baixar** quando autorizado. **Ver clipe** fica nesse menu para as faixas que tenham vídeo associado. |
+| Biblioteca | Atalhos para **Favoritas**, **Playlists**, **Artistas**, **Álbuns** e **Offline**. Tocar em uma faixa disponível começa o áudio. Abrir a playlist permite reproduzir, reordenar e retirar faixas. |
+
+```text
+Início
+Para você   Sertanejo   Modão   Funk
+
+[ Capa quadrada do destaque ]
+Título da faixa ou do álbum
+Artista                     [ Tocar ]
+
+Dos artistas que você segue
+[ Capa ]        [ Capa ]        Ver tudo
+
+Suas mais ouvidas
+[Capa] Título · Artista           ⋯
+
+[Capa] Faixa atual          Pausar  Próxima
+Início      Buscar      Biblioteca      Ajustes
+```
+
+O wireframe mostra a ordem dos elementos. A ação do destaque segue a disponibilidade da faixa. As [pranchas escura](./CONCEITO-VISUAL.png) e [clara](./CONCEITO-VISUAL-CLARO.png) dão a referência de proporções, tipografia e encaixe do mini-player. Os exemplos das pranchas são ilustrativos. Na interface publicada, as capas vêm dos arquivos importados ou de fontes com permissão de exibição.
+
+Manter texto em alto contraste, fundos predominantemente sólidos e um acento rosa discreto. Usar translucidez leve na navegação, com alternativa opaca. Padronizar os recortes quadrados e reservar o espaço antes de cada imagem carregar para evitar que a tela pule. Em listas, usar miniaturas menores. No player, aproveitar a resolução disponível sem degradação artificial. Quando faltar capa, usar um fundo neutro do Acervo. Projetar alvos de toque de pelo menos 44 × 44 CSS px, estados selecionados reconhecíveis sem depender da cor e suporte a texto ampliado, VoiceOver, TalkBack e movimento reduzido. [Apple HIG sobre acessibilidade](https://developer.apple.com/design/human-interface-guidelines/accessibility), [Apple HIG sobre navegação por abas](https://developer.apple.com/design/human-interface-guidelines/tab-bars).
+
+### Como os estilos e os artistas mudam o Início
+
+1. **Primeira abertura.** Oferecer a escolha de um ou mais estilos entre **Sertanejo**, **Modão** e **Funk**, seguida de uma seleção opcional de artistas para seguir. A lista inicial de artistas usa os estilos marcados e o catálogo verificado. As duas escolhas podem ser puladas e ficam no celular quando feitas. Tocar em um estilo no Início filtra a tela naquele momento. Em **Ajustes → Preferências musicais**, a pessoa pode editar os estilos que alimentam **Para você**.
+2. **Com pouco histórico.** Usar os estilos escolhidos, os artistas seguidos e o conteúdo confirmado que estiver disponível. Tratar Modão como preferência própria, associada a gêneros confirmados como sertanejo raiz e moda de viola. Uma faixa pode pertencer a mais de um estilo. Arquivos sem gênero ficam disponíveis na biblioteca e podem receber uma classificação manual.
+3. **Com histórico.** Contar uma escuta por sessão quando a pessoa ouvir pelo menos 30 segundos reais ou metade da faixa, o que acontecer primeiro. Pausar, retomar ou arrastar a barra de progresso preserva a mesma sessão. Uma repetição só conta outra vez se repetir o tempo mínimo de escuta. **Suas mais ouvidas** usa contagens locais. **Para você** dá prioridade a artistas seguidos, afinidade com os gêneros e escutas recentes, com variedade entre artistas. **Novidades** usa a data de lançamento informada pela fonte e uma janela inicial de 30 dias. Uma reedição identificada aparece como tal.
+4. **Controle de quem escuta.** Seguir ou deixar de seguir um artista altera as sugestões. Favoritar salva a faixa na coleção. Em **Ajustes**, a pessoa pode limpar o histórico usado nas recomendações. Ao mudar de estilo durante uma música, o Início muda e a fila segue tocando.
+
+Exibir **Em alta** somente se a fonte fornecer ranking real, com o nome da fonte e o período. Quando não houver novidades confirmadas, mostrar **Dos artistas que você segue** ou uma seleção dos gêneros escolhidos. Em modo avião, priorizar a biblioteca salva e as sugestões que podem tocar. A personalização funciona localmente, sem IA paga, login obrigatório ou envio de histórico.
+
+### Discografia, capas e disponibilidade
+
+A busca por artista deve listar todos os álbuns, singles, EPs e participações que a fonte consultada retornar para aquele artista e território. A busca abre a página do artista pelo identificador do catálogo. O app precisa seguir a paginação até o fim e oferecer **Carregar mais** quando restarem páginas. A cobertura depende da fonte e do país. A tela informa a origem e preserva diferenças entre versão de estúdio, ao vivo, remix e regravação.
+
+Para associar a biblioteca a um lançamento, usar o identificador da gravação ou o **ISRC** quando disponível. Usar também título, créditos e duração para confirmar casos ambíguos. Compilações e relançamentos da mesma gravação podem compartilhar um resultado na busca, mantendo a ficha de cada lançamento. Uma capa nova só entra quando a edição estiver identificada e a fonte permitir o uso. Miniaturas de clipe ficam na visualização de vídeo.
+
+| O que foi encontrado | O que a pessoa vê e pode fazer |
+|---|---|
+| Áudio já salvo no aparelho | **Tocar**, **Disponível offline**, favorito, fila e playlist. A capa embutida ou escolhida pela pessoa acompanha a faixa. |
+| Áudio integral com streaming autorizado | **Tocar**. Mostrar **Baixar** somente com permissão da fonte para armazenamento e após validar a gravação local. Capa exibida conforme a autorização da fonte. |
+| Lançamento com ficha e capa autorizada | Título, artista, data e ação **Ver lançamento** ou **Importar áudio**. O app mostra que o áudio está indisponível no Acervo. |
+| Vídeo oficial associado | Ação secundária **Ver clipe**, com player oficial visível e conexão à internet. |
+
+**Fontes a validar.** O Palco MP3 documenta downloads autorizados faixa a faixa e lista Henrique & Juliano e outras novidades de sertanejo. Isso permite avaliar a importação manual. Qualquer integração direta dependerá de uma interface oficial e dos termos aplicáveis. O MusicBrainz pode ajudar a identificar artistas, gravações e lançamentos. A consulta direta por Henrique & Juliano, Tião Carreiro & Pardinho e MC Hariel retornou falhas de conexão neste ambiente, então a cobertura e a disponibilidade ainda precisam de comprovação. Os metadados e as imagens têm condições próprias. [Henrique & Juliano no Palco MP3](https://www.palcomp3.com.br/henriqueejulianooficial/), [downloads do Palco MP3](https://www.palcomp3.com.br/blog/baixar-musicas-do-palco-mp3-no-celular/), [API do MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API), [licenças dos dados do MusicBrainz](https://musicbrainz.org/doc/About/Data_License).
+
+O Apple MusicKit é uma opção futura de áudio online. A API expõe artistas, álbuns, faixas e capas do catálogo, e o player web usa a assinatura do usuário. Essa opção exigiria mudança no requisito de assinatura e uma decisão sobre credenciais de desenvolvedor. As condições do MusicKit restringem download e uso da arte. Para a fase atual, o player continua usando arquivos locais e a seleção de novidades pode começar com um índice estático e versionado de fontes verificadas. [MusicKit](https://developer.apple.com/musickit/), [catálogo e relacionamentos](https://developer.apple.com/documentation/applemusicapi/handling-resource-representation-and-relationships), [termos do programa de desenvolvedores da Apple](https://developer.apple.com/support/downloads/terms/apple-developer-program/Apple-Developer-Program-License-Agreement-Portuguese-Brazil.pdf#page=36), [políticas do YouTube](https://developers.google.com/youtube/terms/developer-policies).
+
+### Ordem de execução e aceite
+
+| Etapa | Entrega | Como validar |
+|---|---|---|
+| 1. Design e player | Refinar Início, busca, página de artista e Tocando agora com os componentes do Acervo. Aproximar as ações de faixa do polegar e acrescentar o atalho de playlist no player. | Em 320, 390 e 430 CSS px, confirmar títulos longos, contraste, alvos de toque, áreas seguras e temas. Navegar com áudio ativo e abrir a capa sem reiniciar a música. |
+| 2. Perfil local | Gêneros, artistas seguidos, contagem de escutas e sugestões para o Início. Migrar a biblioteca e os backups com os novos dados opcionais. | Selecionar Sertanejo e Modão, alternar para Funk e reabrir o app. Conferir persistência, recomendações coerentes e contagem correta após pausa, avanço manual e repetição. Restaurar um ZIP antigo e outro com o perfil novo. |
+| 3. Discografia e capas | Provar cobertura antes de integrar a fonte. Comparar uma amostra inicial de 30 faixas, dez por estilo, entre clássicos, lançamentos recentes, versões ao vivo e participações. Começar com Henrique & Juliano, Jorge & Mateus, Tião Carreiro & Pardinho, Milionário & José Rico, MC Hariel e MC PH. | Registrar por faixa o título encontrado, a fonte, data, capa correspondente, áudio integral, download autorizado e disponibilidade no Brasil. Validar paginação, artistas homônimos, capas ausentes, versões diferentes e indisponibilidade da fonte. A cobertura observada decide o que entra na primeira publicação. |
+| 4. Validação no celular | Testar o fluxo completo na PWA instalada e publicar na mesma origem se o aceite passar. | No iPhone e no Android reais, buscar um artista com erro de digitação, abrir a discografia, tocar uma faixa disponível, favoritar, adicionar a uma playlist, reabrir o app e tocar uma faixa salva em modo avião. Conferir Bluetooth, tela bloqueada e atualização sem perda da biblioteca. Registrar o que cada aparelho suportou. |
+
+As mudanças propostas reaproveitam React, TypeScript, Vite, o player persistente, Dexie e OPFS com fallback IndexedDB. Os áudios continuam no dispositivo. O índice estático pode publicar os metadados cuja origem permitir. Uma integração só entra se funcionar nas condições de uso e na arquitetura estática do projeto, inclusive na origem publicada. A entrega deste documento cobre o planejamento das telas, do catálogo e dos testes de aceite.
 
 ## Prompts das pranchas
 

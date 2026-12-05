@@ -1,6 +1,7 @@
 import { db, type Track, withLibraryWrite } from './db'
 import { chooseMediaBackend, discardStagedMedia, getMedia, stageMedia } from './media'
 import { inspect } from '../../workers/inspect'
+import { stylesFromTags } from '../music'
 
 export const audioTypes: Record<string, string> = {
   mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', aac: 'audio/aac',
@@ -53,12 +54,19 @@ export async function importTrack(file: File, signal?: AbortSignal): Promise<'ad
   if (file.type.startsWith('video/') || file.type.startsWith('image/')) throw new Error('Escolha um arquivo de áudio.')
   const blob = file.slice(0, file.size, mime)
   const details = await inspect(blob, true, signal)
+  const detectedStyles = stylesFromTags(details.genres ?? [])
   signal?.throwIfAborted()
 
   return withLibraryWrite(async (assertOwner) => {
     const existing = await db.tracks.where('hash').equals(details.hash).first()
     if (existing && await getMedia(existing).catch(() => null)) {
       signal?.throwIfAborted()
+      if (!existing.styles && detectedStyles.length) {
+        await db.transaction('rw', db.tracks, db.locks, async () => {
+          await assertOwner()
+          if (!(await db.tracks.get(existing.id))?.styles) await db.tracks.update(existing.id, { styles: detectedStyles })
+        })
+      }
       return 'duplicate'
     }
     const duration = await audioOnlyMetadata(blob, signal)
@@ -70,6 +78,7 @@ export async function importTrack(file: File, signal?: AbortSignal): Promise<'ad
       title: existing?.credit?.title ?? cleanText(details.title, cleanText(file.name.replace(/\.[^.]+$/, ''), 'Faixa sem título')),
       album: cleanText(details.album, ''),
       isrc: cleanText(details.isrc, '') || undefined,
+      styles: existing?.styles ?? (detectedStyles.length ? detectedStyles : undefined),
       bitrate: details.bitrate,
       bytes: blob.size, addedAt: Date.now(),
       credit: existing?.credit,
