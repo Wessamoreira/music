@@ -7,6 +7,10 @@ export interface Track {
   title: string
   artist: string
   album: string
+  albumArtist?: string
+  trackNumber?: number
+  discNumber?: number
+  fileName?: string
   isrc?: string
   styles?: MusicStyle[]
   duration?: number

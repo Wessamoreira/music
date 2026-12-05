@@ -253,10 +253,14 @@ button.track-main:hover, a.track-main:hover { background: var(--hover); }
 .chip.selected { background: var(--accent); color: var(--on-accent); }
 .collection-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 142px), 1fr)); gap: 18px; }
 .collection-tile { display: grid; gap: 5px; min-width: 0; padding: 0; text-align: left; background: none; border: 0; border-radius: 13px; }
-.collection-cover { display: block; position: relative; }
 .collection-tile .artwork { width: 100%; border-radius: 14px; }
+.collection-tile > strong { overflow-wrap: anywhere; }
+.collection-tile:hover > strong { color: var(--accent-text); }
 .collection-tile > span:last-child { color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
-.collection-play { position: absolute; inset: auto 8px 8px auto; display: grid; place-items: center; width: 33px; height: 33px; background: var(--dock); border-radius: 50%; }
+.album-hero p { color: var(--muted); font-size: .875rem; }
+.album-artist { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent-text); }
+.album-artist:hover { text-decoration: underline; }
+.album-actions { margin-top: 16px; }
 .playlist-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 222px), 1fr)); gap: 9px 16px; }
 .playlist-link { min-width: 0; min-height: 58px; display: flex; gap: 12px; align-items: center; background: var(--surface); border: 1px solid var(--line); padding: 10px; border-radius: 13px; text-align: left; }
 .playlist-link:hover { background: var(--hover); }

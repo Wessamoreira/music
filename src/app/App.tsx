@@ -42,10 +42,11 @@ export function App() {
   const [trackMenu, setTrackMenu] = useState<{ track: Playable; playlist?: string }>()
   const [trackDelete, setTrackDelete] = useState<Playable>()
   const [playlistMenu, setPlaylistMenu] = useState<Playlist>()
-  const [playlistForm, setPlaylistForm] = useState<{ playlist?: Playlist; trackId?: string }>()
+  const [playlistForm, setPlaylistForm] = useState<{ playlist?: Playlist; trackIds?: string[]; album?: string }>()
   const [playlistDelete, setPlaylistDelete] = useState<Playlist>()
   const [playlistTarget, setPlaylistTarget] = useState('')
   const [playlistName, setPlaylistName] = useState('')
+  const [playlistError, setPlaylistError] = useState('')
   const [saving, setSaving] = useState(false)
   const [trackStyles, setTrackStyles] = useState<MusicStyle[]>()
   const importInput = useRef<HTMLInputElement>(null)
@@ -59,6 +60,8 @@ export function App() {
   const tracks = data.tracks
   const favorites = new Set(data.favorites.map(item => item.trackId))
   const menuClip = trackMenu && online ? matchTrackClip(trackMenu.track.title, trackMenu.track.artist) : undefined
+  const playlistDialogTitle = playlistForm?.album ? 'Salvar álbum como playlist' : playlistForm?.playlist ? 'Renomear playlist' : 'Nova playlist'
+  const playlistTrackCount = playlistForm?.trackIds?.length ?? 0
 
   useEffect(() => {
     void repairJournal().catch(() => {})
@@ -153,7 +156,14 @@ export function App() {
   function editPlaylist(playlist?: Playlist) {
     setPlaylistMenu(undefined)
     setPlaylistName(playlist?.name ?? '')
+    setPlaylistError('')
     setPlaylistForm({ playlist })
+  }
+
+  function saveAlbumAsPlaylist(title: string, tracks: Playable[]) {
+    setPlaylistName(title.slice(0, 100))
+    setPlaylistError('')
+    setPlaylistForm({ album: title, trackIds: tracks.map(track => track.id) })
   }
 
   async function action(run: () => Promise<unknown>, success?: string) {
@@ -171,14 +181,22 @@ export function App() {
 
   function savePlaylist(event: FormEvent) {
     event.preventDefault()
+    setPlaylistError('')
     void action(async () => {
-      if (playlistForm?.playlist) await renamePlaylist(playlistForm.playlist.id, playlistName)
-      else {
-        const id = await createPlaylist(playlistName, playlistForm?.trackId)
-        if (playlistForm?.trackId) notify('Faixa adicionada à nova playlist.')
-        else navigate('/playlist/' + id)
+      try {
+        if (playlistForm?.playlist) await renamePlaylist(playlistForm.playlist.id, playlistName)
+        else {
+          const id = await createPlaylist(playlistName, playlistForm?.trackIds)
+          if (playlistForm?.album) {
+            notify('Álbum salvo como playlist.')
+            navigate('/playlist/' + id)
+          } else if (playlistForm?.trackIds?.length) notify('Faixa adicionada à nova playlist.')
+          else navigate('/playlist/' + id)
+        }
+        setPlaylistForm(undefined)
+      } catch (error) {
+        setPlaylistError(formatError(error))
       }
-      setPlaylistForm(undefined)
     })
   }
 
@@ -220,7 +238,7 @@ export function App() {
       {status === 'ready' && <Routes>
         <Route path="/" element={<Home {...props} />} />
         <Route path="/buscar" element={<SearchPage tracks={tracks} current={current?.id} more={more} online={online} onOpenClip={item => setClip({ item })} onImport={onImport} />} />
-        <Route path="/biblioteca" element={<LibraryPage {...props} online={online} onOpenClip={item => setClip({ item })} />} />
+        <Route path="/biblioteca" element={<LibraryPage {...props} online={online} onOpenClip={item => setClip({ item })} saveAlbumAsPlaylist={saveAlbumAsPlaylist} />} />
         <Route path="/playlist/:id" element={<PlaylistPage {...props} />} />
         <Route path="/clipes" element={<ClipsPage online={online} onOpen={item => setClip({ item })} />} />
         <Route path="/descobrir" element={<Navigate to="/clipes" replace />} />
@@ -292,8 +310,9 @@ export function App() {
         <option value="" disabled>Escolher playlist</option>{data.playlists.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
       </select></label><button className="button secondary" disabled={!playlistTarget || saving}>Adicionar</button></form>}
       <button className="button secondary" onClick={() => {
-        setPlaylistForm({ trackId: trackMenu.track.id })
+        setPlaylistForm({ trackIds: [trackMenu.track.id] })
         setPlaylistName('')
+        setPlaylistError('')
         setTrackMenu(undefined)
       }}><Plus size={17} /> Nova playlist</button>
       <button className="button quiet" onClick={() => setTrackMenu(undefined)}>Fechar</button>
@@ -318,9 +337,11 @@ export function App() {
       </div>
       <button className="button quiet" onClick={() => setPlaylistMenu(undefined)}>Fechar</button>
     </Dialog>}
-    {playlistForm && <Dialog title={playlistForm.playlist ? 'Renomear playlist' : 'Nova playlist'} close={() => { if (!saving) setPlaylistForm(undefined) }}>
-      <h2>{playlistForm.playlist ? 'Renomear playlist' : 'Nova playlist'}</h2>
+    {playlistForm && <Dialog title={playlistDialogTitle} close={() => { if (!saving) setPlaylistForm(undefined) }}>
+      <h2>{playlistDialogTitle}</h2>
+      {playlistForm.album && <p>{playlistTrackCount === 1 ? '1 faixa' : `${playlistTrackCount} faixas`} de “{playlistForm.album}” na sua biblioteca.</p>}
       <form onSubmit={savePlaylist}><label className="field">Nome da playlist<input autoFocus maxLength={100} value={playlistName} onChange={event => setPlaylistName(event.target.value)} required /></label>
+        {playlistError && <p className="message" role="alert">{playlistError}</p>}
         <div className="inline-actions"><button className="button primary" disabled={!playlistName.trim() || saving}>Salvar playlist</button><button className="button quiet" type="button" disabled={saving} onClick={() => setPlaylistForm(undefined)}>Cancelar</button></div>
       </form>
     </Dialog>}

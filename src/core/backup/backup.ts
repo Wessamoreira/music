@@ -109,6 +109,13 @@ function positive(value: unknown, maximum = Number.MAX_SAFE_INTEGER) {
   return value
 }
 
+function optionalIndex(value: unknown) {
+  if (value === undefined) return
+  const index = positive(value)
+  if (!Number.isSafeInteger(index) || index < 1) throw new Error('Número de faixa ou disco inválido no backup.')
+  return index
+}
+
 function parseStyles(value: unknown) {
   if (!Array.isArray(value) || value.length > 3 || !value.every(isMusicStyle)) throw new Error('Estilos musicais inválidos no backup.')
   return [...new Set(value)]
@@ -134,6 +141,10 @@ function parseBackup(value: unknown): BackupData {
     if (track.credit !== undefined && !credit) throw new Error('Uma faixa tem créditos ou licença inválidos no backup.')
     return {
       id: id(track.id), title: text(track.title), artist: text(track.artist), album: text(track.album),
+      albumArtist: track.albumArtist === undefined ? undefined : text(track.albumArtist),
+      trackNumber: optionalIndex(track.trackNumber),
+      discNumber: optionalIndex(track.discNumber),
+      fileName: track.fileName === undefined ? undefined : text(track.fileName),
       isrc: track.isrc === undefined ? undefined : text(track.isrc),
       styles: track.styles === undefined ? undefined : parseStyles(track.styles),
       duration: track.duration === undefined ? undefined : positive(track.duration),
@@ -236,17 +247,25 @@ export async function restoreBackup(file: File, replace: boolean, progress: Prog
           const alreadyHasMedia = match ? !!await getMedia(match).catch(() => null) : false
           const newId = match?.id ?? crypto.randomUUID()
           const { media, ...metadata } = track
+          const albumMetadata = {
+            albumArtist: match?.albumArtist ?? track.albumArtist,
+            trackNumber: match?.trackNumber ?? track.trackNumber,
+            discNumber: match?.discNumber ?? track.discNumber,
+            fileName: match?.fileName ?? track.fileName,
+          }
           remap.set(track.id, newId)
           if (!match) nextTracks.push({ ...metadata, id: newId, backend: media ? backend : 'indexeddb', missingMedia: !media })
-          else if ((!media || alreadyHasMedia) && ((!match.credit && track.credit) || (!match.styles && track.styles))) {
-            nextTracks.push({ ...match, credit: match.credit ?? track.credit, styles: match.styles ?? track.styles })
+          else if ((!media || alreadyHasMedia) && ((!match.credit && track.credit) || (!match.styles && track.styles)
+            || albumMetadata.albumArtist !== match.albumArtist || albumMetadata.trackNumber !== match.trackNumber
+            || albumMetadata.discNumber !== match.discNumber || albumMetadata.fileName !== match.fileName)) {
+            nextTracks.push({ ...match, ...albumMetadata, credit: match.credit ?? track.credit, styles: match.styles ?? track.styles })
           }
           if (media) {
             const entry = files.get(`media/${track.id}.${track.extension}`)!
             const blob = await entry.getData(new BlobWriter(track.mime), { checkSignature: true, signal })
             if (blob.size !== track.bytes || (await inspect(blob, false, signal)).hash !== track.hash) throw new Error(`O áudio de “${track.title}” não passou pela verificação.`)
             if (!alreadyHasMedia) {
-              if (match) nextTracks.push({ ...match, backend, missingMedia: false, credit: match.credit ?? track.credit, styles: match.styles ?? track.styles })
+              if (match) nextTracks.push({ ...match, ...albumMetadata, backend, missingMedia: false, credit: match.credit ?? track.credit, styles: match.styles ?? track.styles })
               if (backend === 'opfs') {
                 await assertOwner()
                 stagedIds.push(newId)

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { AudioLines, ListMusic, MoreHorizontal, Music2, Play } from 'lucide-react'
+import { AudioLines, ListMusic, MoreHorizontal, Music2 } from 'lucide-react'
 import { liveQuery } from 'dexie'
+import { Link } from 'react-router'
 import { db } from '../core/storage/db'
 import type { Playable } from '../core/audio/player'
 import { commonsLicenses, commonsSource, type CommonsCredit } from '../core/providers/commons-credit'
@@ -108,11 +109,11 @@ export function Dialog({ title, children, close, className = '' }: { title: stri
   </dialog>
 }
 
-export function CollectionTile({ title, subtitle, track, action }: {
-  title: string; subtitle: string; track?: Playable; action: () => void
+export function CollectionTile({ title, subtitle, track, to }: {
+  title: string; subtitle: string; track?: Playable; to: string
 }) {
-  return <button className="collection-tile" onClick={action}>
-    <span className="collection-cover"><Artwork track={track} /><span className="collection-play" aria-hidden="true"><Play size={17} fill="currentColor" /></span></span>
+  return <Link className="collection-tile" to={to}>
+    <Artwork track={track} />
     <strong>{title}</strong><span>{subtitle}</span>
-  </button>
+  </Link>
 }

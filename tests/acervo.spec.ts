@@ -1,12 +1,14 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 
-function wave(name: string, frequency: number, { artist, genre, seconds = 20 }: { artist?: string; genre?: string; seconds?: number } = {}) {
+function wave(name: string, frequency: number, { artist, genre, title, album, track, seconds = 20 }: {
+  artist?: string; genre?: string; title?: string; album?: string; track?: string; seconds?: number
+} = {}) {
   const sampleRate = 8_000
   const samples = seconds * sampleRate
-  const tags = Object.entries({ IART: artist, IGNR: genre }).flatMap(([id, value]) => {
+  const tags = Object.entries({ IART: artist, IGNR: genre, INAM: title, IPRD: album, IPRT: track }).flatMap(([id, value]) => {
     if (!value) return []
-    const contents = Buffer.from(value + '\0')
+    const contents = Buffer.from(value + '\0', 'latin1')
     const tag = Buffer.alloc(8 + contents.length + contents.length % 2)
     tag.write(id, 0)
     tag.writeUInt32LE(contents.length, 4)
@@ -257,4 +259,56 @@ test('personaliza o Início e conta escutas reais mantendo a faixa ao trocar de 
   await expect(page.getByRole('button', { name: 'Reproduzir Amanhecer' })).toBeVisible()
   await page.setViewportSize({ width: 320, height: 720 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+})
+
+test('busca pelo arquivo, abre o álbum e salva suas faixas em ordem para ouvir offline', async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/buscar')
+  const search = page.getByRole('searchbox')
+  const filters = page.getByRole('group', { name: 'Filtrar resultados' })
+  await search.fill('enriqeu julaino')
+  await filters.getByRole('button', { name: 'Offline' }).click()
+  await expect(page.getByRole('heading', { name: 'Nenhuma música salva nessa busca' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Importar arquivos' })).toBeVisible()
+
+  const album = 'Sábado no Interior'
+  await importFiles(page, [
+    wave('arquivo-da-virada', 250, { title: 'Amanhecer', artist: 'Duo Teste', album, track: '2' }),
+    wave('primeiro-arquivo', 340, { title: 'Zoeira da Chuva', artist: 'Duo Teste', album, track: '1' }),
+    wave('outro-artista', 470, { title: 'Outra versão', artist: 'Banda Teste', album, track: '1' }),
+  ], 3)
+  await navigate(page, 'Buscar')
+  await search.fill('arquivo-da-virada')
+  await filters.getByRole('button', { name: 'Offline' }).click()
+  await expect(page.getByRole('button', { name: 'Reproduzir Amanhecer' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Reproduzir Zoeira da Chuva' })).toHaveCount(0)
+
+  await search.fill('sapado interior duo')
+  await filters.getByRole('button', { name: 'Álbuns' }).click()
+  const result = page.getByRole('link', { name: 'Sábado no Interior Duo Teste' })
+  await result.click()
+  await expect(page.getByRole('heading', { name: album, exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(search).toHaveValue('sapado interior duo')
+  await expect(filters.getByRole('button', { name: 'Álbuns' })).toHaveAttribute('aria-pressed', 'true')
+  await result.click()
+
+  const trackButtons = page.getByRole('button', { name: /^Reproduzir (Zoeira|Amanhecer|Outra versão)/ })
+  await expect(trackButtons).toHaveCount(2)
+  await expect(trackButtons.first()).toHaveAccessibleName('Reproduzir Zoeira da Chuva')
+  await page.getByRole('button', { name: 'Salvar álbum como playlist' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Salvar álbum como playlist' })
+  await expect(dialog.getByLabel('Nome da playlist')).toHaveValue(album)
+  await expect(dialog.getByText('2 faixas de “Sábado no Interior” na sua biblioteca.')).toBeVisible()
+  await dialog.getByLabel('Nome da playlist').fill('Meu álbum salvo')
+  await dialog.getByRole('button', { name: 'Salvar playlist' }).click()
+  await expect(page.getByRole('heading', { name: 'Meu álbum salvo' })).toBeVisible()
+  await expect(trackButtons).toHaveCount(2)
+  await expect(trackButtons.first()).toHaveAccessibleName('Reproduzir Zoeira da Chuva')
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+  await context.setOffline(true)
+  await page.reload()
+  await page.getByRole('button', { name: 'Tocar', exact: true }).click()
+  await expect.poll(() => page.locator('audio').evaluate(element => element.currentTime)).toBeGreaterThan(.15)
+  await expect(page.getByRole('complementary', { name: 'Mini-player' }).getByText('Zoeira da Chuva')).toBeVisible()
 })

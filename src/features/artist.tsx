@@ -1,7 +1,8 @@
 import { ArrowLeft, Check, Play, Plus, Upload, UserRound } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import type { LibraryData } from '../app/hooks'
+import { albumArtist, albumUrl, groupAlbums } from '../core/albums'
 import { player, type Playable } from '../core/audio/player'
 import { artistKey } from '../core/music'
 import { youtubeClips, type YouTubeClip } from '../core/providers/youtube'
@@ -18,19 +19,19 @@ export function ArtistPage({ name, data, current, more, onImport, online, onOpen
   online: boolean
   onOpenClip: (clip: YouTubeClip) => void
 }) {
-  const navigate = useNavigate()
   const [limit, setLimit] = useState(20)
   const [albumLimit, setAlbumLimit] = useState(12)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const key = artistKey(name)
-  const tracks = data.tracks.filter(track => artistKey(track.artist) === key)
+  const tracks = data.tracks.filter(track => artistKey(track.artist) === key || artistKey(albumArtist(track)) === key)
   const playable = tracks.filter(track => !track.missingMedia)
   const clips = youtubeClips.filter(clip => clip.artist && artistKey(clip.artist) === key)
   const followed = !!data.profile?.artists.some(artist => artistKey(artist) === key)
-  const displayName = tracks[0]?.artist ?? clips[0]?.artist ?? name
-  const albums = [...new Map(tracks.filter(track => track.album).reverse()
-    .map(track => [`${track.album}\0${track.artist}`, track])).entries()].reverse()
+  const displayName = tracks.find(track => artistKey(track.artist) === key)?.artist
+    ?? tracks.find(track => track.albumArtist && artistKey(track.albumArtist) === key)?.albumArtist
+    ?? clips[0]?.artist ?? name
+  const albums = [...groupAlbums(tracks).values()]
 
   async function follow() {
     setSaving(true)
@@ -56,6 +57,12 @@ export function ArtistPage({ name, data, current, more, onImport, online, onOpen
       </div>
     </header>
     {error && <p className="message" role="alert">{error}</p>}
+    {albums.length > 0 && <section className="section">
+      <h2>Álbuns e singles na biblioteca</h2>
+      <div className="collection-grid">{albums.slice(0, albumLimit).map(album => <CollectionTile
+        key={album.key} title={album.title} subtitle={album.artist} track={album.tracks[0]} to={albumUrl(album.key)} />)}</div>
+      {albumLimit < albums.length && <button className="button secondary section-more" onClick={() => setAlbumLimit(value => value + 12)}>Carregar mais álbuns</button>}
+    </section>}
     {tracks.length ? <section className="section">
       <h2>Músicas na biblioteca</h2>
       <TrackList tracks={tracks.slice(0, limit)} active={current?.id} onPlay={track => player.start(track, playable)} onMore={more} />
@@ -63,13 +70,6 @@ export function ArtistPage({ name, data, current, more, onImport, online, onOpen
     </section> : <Empty title="Áudio indisponível na biblioteca">
       <button className="button secondary" onClick={onImport}><Upload size={17} /> Importar arquivos</button>
     </Empty>}
-    {albums.length > 0 && <section className="section">
-      <h2>Álbuns e singles na biblioteca</h2>
-      <div className="collection-grid">{albums.slice(0, albumLimit).map(([albumKey, track]) => <CollectionTile
-        key={albumKey} title={track.album} subtitle={track.artist} track={track}
-        action={() => navigate('/biblioteca?' + new URLSearchParams({ album: albumKey }))} />)}</div>
-      {albumLimit < albums.length && <button className="button secondary section-more" onClick={() => setAlbumLimit(value => value + 12)}>Carregar mais álbuns</button>}
-    </section>}
     {online && clips.length > 0 && <section className="section">
       <div className="section-heading"><h2>Clipes da seleção</h2><span className="clip-platform">YouTube</span></div>
       <ClipGrid clips={clips} onOpen={onOpenClip} />

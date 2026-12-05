@@ -1,14 +1,17 @@
 import { db } from './db'
 import { cleanText } from './library'
 
-export async function createPlaylist(name: string, trackId?: string) {
+export async function createPlaylist(name: string, trackIds: readonly string[] = []) {
   const cleaned = cleanText(name, '')
   if (!cleaned) throw new Error('Digite um nome para a playlist.')
   const id = crypto.randomUUID()
+  const ids = [...new Set(trackIds)]
   await db.transaction('rw', db.playlists, db.entries, db.tracks, async () => {
-    if (trackId && !(await db.tracks.get(trackId))) throw new Error('A faixa não está disponível.')
+    if (ids.length && (await db.tracks.bulkGet(ids)).some(track => !track)) {
+      throw new Error('Uma das faixas saiu da biblioteca. Abra a coleção e tente novamente.')
+    }
     await db.playlists.add({ id, name: cleaned, updatedAt: Date.now() })
-    if (trackId) await db.entries.add({ trackId, playlistId: id, order: 0 })
+    if (ids.length) await db.entries.bulkAdd(ids.map((trackId, order) => ({ trackId, playlistId: id, order })))
   })
   return id
 }

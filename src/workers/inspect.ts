@@ -3,6 +3,9 @@ export interface Inspection {
   title?: string
   artist?: string
   album?: string
+  albumArtist?: string
+  trackNumber?: number
+  discNumber?: number
   isrc?: string
   genres?: string[]
   duration?: number

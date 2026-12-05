@@ -20,6 +20,10 @@ export function cleanText(text: string | undefined, fallback: string) {
   return (text || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 250) || fallback
 }
 
+function positiveInteger(value: number | undefined) {
+  return value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : undefined
+}
+
 function audioOnlyMetadata(media: Blob, signal?: AbortSignal) {
   return new Promise<number | undefined>((resolve, reject) => {
     signal?.throwIfAborted()
@@ -55,16 +59,31 @@ export async function importTrack(file: File, signal?: AbortSignal): Promise<'ad
   const blob = file.slice(0, file.size, mime)
   const details = await inspect(blob, true, signal)
   const detectedStyles = stylesFromTags(details.genres ?? [])
+  const albumMetadata = {
+    albumArtist: cleanText(details.albumArtist, '') || undefined,
+    trackNumber: positiveInteger(details.trackNumber),
+    discNumber: positiveInteger(details.discNumber),
+    fileName: cleanText(file.name, '') || undefined,
+  }
   signal?.throwIfAborted()
 
   return withLibraryWrite(async (assertOwner) => {
     const existing = await db.tracks.where('hash').equals(details.hash).first()
     if (existing && await getMedia(existing).catch(() => null)) {
       signal?.throwIfAborted()
-      if (!existing.styles && detectedStyles.length) {
+      if ((!existing.styles && detectedStyles.length) ||
+          Object.entries(albumMetadata).some(([key, value]) => value !== undefined && existing[key as keyof typeof albumMetadata] === undefined)) {
         await db.transaction('rw', db.tracks, db.locks, async () => {
           await assertOwner()
-          if (!(await db.tracks.get(existing.id))?.styles) await db.tracks.update(existing.id, { styles: detectedStyles })
+          const stored = await db.tracks.get(existing.id)
+          if (!stored) return
+          await db.tracks.update(existing.id, {
+            albumArtist: stored.albumArtist ?? albumMetadata.albumArtist,
+            trackNumber: stored.trackNumber ?? albumMetadata.trackNumber,
+            discNumber: stored.discNumber ?? albumMetadata.discNumber,
+            fileName: stored.fileName ?? albumMetadata.fileName,
+            styles: stored.styles ?? (detectedStyles.length ? detectedStyles : undefined),
+          })
         })
       }
       return 'duplicate'
@@ -77,6 +96,7 @@ export async function importTrack(file: File, signal?: AbortSignal): Promise<'ad
       artist: existing?.credit?.author ?? cleanText(details.artist, 'Artista desconhecido'),
       title: existing?.credit?.title ?? cleanText(details.title, cleanText(file.name.replace(/\.[^.]+$/, ''), 'Faixa sem título')),
       album: cleanText(details.album, ''),
+      ...albumMetadata,
       isrc: cleanText(details.isrc, '') || undefined,
       styles: existing?.styles ?? (detectedStyles.length ? detectedStyles : undefined),
       bitrate: details.bitrate,
